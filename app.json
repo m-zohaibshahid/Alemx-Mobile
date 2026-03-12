@@ -1,0 +1,12 @@
+{
+  "name": "Alemx",
+  "displayName": "Alemx",
+  "expo": {
+    "ios": {
+      "bundleIdentifier": "com.alemxapp"
+    },
+    "android": {
+      "package": "com.alemxapp"
+    }
+  }
+}

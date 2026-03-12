@@ -1,0 +1,1412 @@
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  View,
+  StatusBar,
+  BackHandler,
+  Text,
+  TouchableOpacity
+} from 'react-native';
+import Clipboard from '@react-native-clipboard/clipboard';
+import {
+  SafeAreaView,
+} from 'react-native-safe-area-context';
+import { FlashList } from '@shopify/flash-list';
+import { useMutation } from '@tanstack/react-query';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { CommonActions, useFocusEffect } from '@react-navigation/native';
+import type { MenuSheetButtonProps } from 'components/menu-sheet-button';
+
+import useUser from 'store/user';
+import PublicProfileChatButton from './chat';
+import ShareLinks from 'components/shareLinks';
+import Title from 'components/typography/title';
+import IconButton from 'components/icon-button';
+import PublicProfileFollowButton from './follow';
+import NoticeModal from 'components/NoticeModal';
+import ProfilePosts from 'components/profile-posts';
+import LoadingModal from 'components/modals/loading';
+import { useAddToBlackListUser, useRemoveFromBlackListUser } from 'services/user/use-block-user';
+import useUserPosts from 'services/posts/get-user-posts';
+import StyledFastImage from 'components/styled/fast-image';
+import MenuSheetButton from 'components/menu-sheet-button';
+import MenuSheet from 'components/bottom-sheets/menu-sheet';
+import useProfileById from 'services/user/use-profile-by-id';
+import TextPrimary from 'components/typography/text-primary';
+import useReferralLink from 'services/user/use-referral-link';
+import { addStarUser } from 'services/user/assign-starred-user';
+import { deleteStarUser } from 'services/user/delete-star-user';
+import TextSecondary from 'components/typography/text-secondary';
+import ProfileScreenAvatar from 'components/profile-screen-avatar';
+import useRefetchPhotosPosts from 'services/posts/get-photos-posts';
+import useRefetchVideosPosts from 'services/posts/get-videos-posts';
+import { PROFILE_TAB_BUTTONS } from 'lib/constants/profile-tab-buttons';
+import type { PublicProfileStackScreenProps } from 'types/navigation';
+import BackIcon from 'assets/svgs/arrow-left-sec.svg';
+import PointsIcon from 'assets/svgs/points.svg';
+import BookMark from 'assets/svgs/bookmark.svg';
+import StarIcon from 'assets/svgs/empty-star.svg';
+import StarFullIcon from 'assets/svgs/star.svg';
+import NotificationIcon from 'assets/svgs/notification.svg';
+import DollarCircle from 'assets/svgs/dollar-circle.svg';
+import GroupPeople from 'assets/svgs/group-people-2.svg';
+import CopyText from 'assets/svgs/copyText.svg';
+import ReportIcon from 'assets/svgs/report-reels.svg';
+import BlackListIcon from 'assets/svgs/blackList.svg';
+import AudioVideoIcon from 'assets/svgs/audio-video.svg';
+import RemoveStartIcon from 'assets/svgs/RemoveStarIcon.svg';
+import PostNotificationIcon from  'assets/svgs/post-notification.svg';
+import ReelNotificationIcon from 'assets/svgs/reels.svg';
+import PostLockIcon from 'assets/svgs/postLockIcon.svg'
+import { getSettingsMessageByUserId } from 'services/user';
+import TextSmall from 'components/typography/text-small';
+import { addToBookmarkUser, removeFromBookmarkUser } from 'services/user/bookmark-user';
+import { addUserToSelectedFriendList, removeUserFromSelectedFriendList } from 'services/user/selected-friend-list-user';
+import { AppToastContext } from 'wallet/common/components/AppToast/context';
+import { useGetFinancialData } from 'services/user/get-financial-data';
+import LoadingIndicator from 'components/loading-indicator';
+import { UserCategory } from 'types/common/UserCategorization';
+import PopoverMenuModal from 'components/popover-menu-modal';
+import { NotificationMenuListProps } from 'components/notification-menu-list';
+import { updateNotificationSetting, type NotificationType } from 'services/user/notification-settings';
+import ActionSheetScroll from 'components/bottom-sheets/action-sheet-scroll';
+import { PostSkeleton } from '../home/skeletons';
+import useUserStories from 'services/stories/get-user-stories';
+import { ActivityIndicator } from 'react-native';
+
+function PublicProfileScreen({
+  route,
+  navigation
+}: PublicProfileStackScreenProps<'Profile'>) {
+  const { show } = useContext(AppToastContext);
+  const id = route.params?.id;
+  const save = route.params?.save;
+  
+  const sheetRef = useRef<BottomSheetModal>(null);
+  const [selectedTabId, setSelectedTabId] = useState(
+    PROFILE_TAB_BUTTONS[0]?.id!
+  );
+
+  console.log('>>>>>>>>>>>>+++++ [PublicProfileScreen] selectedTabId:', selectedTabId);
+  console.log('>>>>>>>>>>>>+++++ [PublicProfileScreen] PROFILE_TAB_BUTTONS:', PROFILE_TAB_BUTTONS);
+
+  const user = useUser(state => state.user);
+  const isOwner = user?.user_id == id;
+  console.log(id, save);
+
+  const {
+    data: publicUser,
+    isLoading,
+    refetch,
+    error
+  } = useProfileById({ id, save });
+  useEffect(() => {
+    if (error) {
+      (navigation as any).replace('NotFound', {});
+    }
+  }, [error, navigation]);
+  const [isVisibleNotice, setIsVisibleNotice] = useState<boolean>(false);
+  const { data: referralData } = useReferralLink({
+    user_id: publicUser?.user_id
+  });
+  const referralLink = referralData?.data?.url;
+  const { data: userFinancialData, isLoading: isFinancialDataLoading } = useGetFinancialData(publicUser?.user_id);
+ 
+  // Ensure monetary values render with two decimals and do not blow up layout
+  const formatTwoDecimals = useCallback((value?: string | number | null) => {
+    if (value === null || value === undefined) return '0.00';
+    const num = Number(value);
+    if (!isFinite(num)) return '0.00';
+    return num.toFixed(2);
+  }, []);
+ 
+  const profileBtns: MenuSheetButtonProps[] = [
+    {
+      icon: <BookMark color='rgba(255, 255, 255, 1)' />,
+      text: publicUser?.is_bookmarked ? 'Remove from bookmarks' : 'Add to bookmarks',
+      textColor: '#FFFFFF',
+      onPress: () => handleBookMarkUser(publicUser?.is_bookmarked)
+    },
+    {
+      icon: <GroupPeople color='rgba(255, 255, 255, 1)' />,
+      text: publicUser?.is_selected_friend? 'Remove from Selected friends' : 'Add to Selected friends',
+      textColor: '#FFFFFF',
+      onPress: () => handleSelectedFriend(publicUser?.user_id ?? '', publicUser?.is_selected_friend ?? false)
+    },
+    {
+      icon: publicUser?.is_star ?
+       <RemoveStartIcon color='rgba(255, 255, 255, 1)' width={20} height={20}  /> 
+       :  <StarIcon color='rgba(255, 255, 255, 1)' width={20} height={20} />,
+      text: publicUser?.is_star ? 'Remove a star' : 'Give a star',
+      textColor: '#FFFFFF',
+      onPress: () =>
+        publicUser?.is_star ? handleDeleteStarUser() : handleAssignStarUser()
+    },
+    {
+      icon: <CopyText color='rgba(255, 255, 255, 1)' />,
+      text: true ? 'Copy link' : 'Copy link',
+      textColor: '#FFFFFF',
+      onPress: () => handleCopyUserProfile()
+    },
+    {
+      icon: <ReportIcon color='rgba(255, 128, 0, 1)' />,
+      text: 'Report',
+      textColor: '#FF8000', 
+      onPress: () => handleReportUser()
+    },
+     {
+      icon: <BlackListIcon color='rgba(113, 113, 113, 1)' />,
+      text: publicUser?.is_blocked ? 'Remove from blacklist' : 'Add to Blacklist',
+      textColor: '#FF8000', 
+      onPress: () => handleBlockUser()
+    },
+  ];
+  // Notification handler
+  const handleNotification = async (type: NotificationType, currentState: boolean) => {
+    try {
+      if (!publicUser?.is_following) {
+        show({
+          message: 'User ID is required',
+          type: 'error',
+          autoHide: true,
+          position: 'center',
+          textWeight: 'bold',
+          textColor: 'white'
+        });
+        return;
+      }
+
+      await updateNotificationSetting({
+        user_id: publicUser.user_id,
+        notification_type: type,
+        enabled: !currentState // Toggle the current state
+      });
+
+      show({
+        message: `${!currentState ? 'Enabled' : 'Disabled'} ${type} notifications`,
+        type: 'success',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+
+      // Refresh the user profile to update notification states
+      await refetch();
+      setBellNotification(false);
+    } catch (error) {
+      console.error(`Error updating ${type} notification:`, error);
+      show({
+        message: 'Failed to update notification settings',
+        type: 'error',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+    }
+  };
+
+  const notificationBtns: NotificationMenuListProps[] = [
+    {
+      icon: <AudioVideoIcon color='rgba(255, 255, 255, 1)' />,
+      text: publicUser?.is_story_notification_on ? 'Turn off story notifications' : 'Notify about stories',
+      textColor: '#FFFFFF',
+      onPress: () => handleNotification('stories', publicUser?.is_story_notification_on ?? false)
+    },
+    {
+      icon: <PostNotificationIcon color='rgba(255, 255, 255, 1)' />,
+      text: publicUser?.is_post_notification_on ? 'Turn off post notifications' : 'Notify about posts',
+      textColor: '#FFFFFF',
+      onPress: () => handleNotification('posts', publicUser?.is_post_notification_on ?? false)
+    }, 
+    {
+      icon: <ReelNotificationIcon width={20} height={20} color='rgba(255, 255, 255, 1)' />,
+      text: publicUser?.is_reel_notification_on ? 'Turn off reel notifications' : 'Notify about reels',
+      textColor: '#FFFFFF',
+      onPress: () => handleNotification('reels', publicUser?.is_reel_notification_on ?? false)
+    },
+  ];
+
+  const {
+    data: userPostData,
+    isLoading: isLoadingUserPost,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    refetchUserPosts
+  } = useUserPosts(publicUser?.user_id);
+  const {
+    data: photosPostData,
+    isLoading: isLoadingPhotosPost,
+    fetchNextPage: fetchNextPagePhotos,
+    hasNextPage: hasNextPagePhotos,
+    isFetchingNextPage: isFetchingNextPagePhotos,
+    refetchPhotosPosts
+  } = useRefetchPhotosPosts(
+    selectedTabId,
+    PROFILE_TAB_BUTTONS,
+    publicUser?.user_id,
+    true
+  );
+  const {
+    data: videosPostData,
+    isLoading: isLoadingVideosPost,
+    fetchNextPage: fetchNextPageVideos,
+    hasNextPage: hasNextPageVideos,
+    isFetchingNextPage: isFetchingNextPageVideos,
+    refetchVideosPosts
+  } = useRefetchVideosPosts(
+    selectedTabId,
+    PROFILE_TAB_BUTTONS,
+    publicUser?.user_id,
+    true
+  );
+
+  // // Stories hook - only enable when stories tab is selected and we have a user_id
+  // const isStoriesTabSelected = selectedTabId === PROFILE_TAB_BUTTONS[1]?.id;
+  // console.log('>>>>>>>>>>>>+++++ [PublicProfileScreen] isStoriesTabSelected:', isStoriesTabSelected);
+  // const {
+  //   data: storiesData,
+  //   isLoading: isLoadingStories,
+  //   fetchNextPage: fetchNextPageStories,
+  //   hasNextPage: hasNextPageStories,
+  //   isFetchingNextPage: isFetchingNextPageStories,
+  //   refetch: refetchStories,
+  //   error: storiesError
+  // } = useUserStories(isStoriesTabSelected ? publicUser?.user_id : undefined);
+
+  // // Log stories error if any
+  // useEffect(() => {
+  //   if (storiesError) {
+  //     console.error('❌ [PublicProfile] Stories fetch error:', storiesError);
+  //   }
+  // }, [storiesError]);
+
+  const messageText: string = useMemo(() => {
+    if (publicUser?.is_private) {
+      if (publicUser?.is_mutual_following) {
+          return 'Message';
+      } 
+      else if (!publicUser?.is_mutual_following && publicUser?.messaging_privacy?.can_send_paid_messages) {
+        return 'Priority Message';
+      }
+      else if (!publicUser?.is_mutual_following && !publicUser?.messaging_privacy?.can_send_paid_messages) {
+          return 'false';
+      }
+      return 'false';
+  } else {
+      if (publicUser?.is_mutual_following) {
+        return 'Message';
+      }
+      else if (!publicUser?.is_mutual_following && publicUser?.messaging_privacy.can_send_general_messages) {
+          return 'Message';
+      } 
+      else if (!publicUser?.is_mutual_following && !publicUser?.messaging_privacy.can_send_free_messages) {
+          return 'false';
+      }
+      return 'false';
+  }
+  }, [publicUser?.is_private, publicUser?.is_mutual_following, publicUser?.messaging_privacy?.can_send_paid_messages, publicUser?.messaging_privacy.can_send_general_messages, publicUser?.messaging_privacy.can_send_free_messages]);
+
+  const [settingsMessage, setSettingsMessage] = useState<{
+    message_price: number | null;
+    reply_price: number | null;
+  }>({
+    message_price: null,
+    reply_price: null
+  });
+  const [modalVisible, setModalVisible] = useState<boolean>(false);
+  const [bellNotification, setBellNotification] = useState<boolean>(false)
+  const [isLoadingUserSettings, setIsLoadingUserSettings] = useState(false);
+  const [isNavigating, setIsNavigating] = useState<boolean>(false);
+  
+  // Block/Unblock user hooks
+  const blockUserMutation = useAddToBlackListUser();
+  const unBlockUserMutation = useRemoveFromBlackListUser();
+  
+  const fetchSettingsMessage = async () => {
+    try {
+      setIsLoadingUserSettings(true);
+      const { data } = await getSettingsMessageByUserId(id);
+      setSettingsMessage(prev => ({
+        ...prev,
+        message_price: Math.floor(data.message_price) || null,
+        reply_price: Math.floor(data.reply_price) || null
+      }));
+    } catch (error) {
+      setSettingsMessage(prev => ({
+        ...prev,
+        message_price: null,
+        reply_price: null
+      }));
+      console.log('Error', error);
+    } finally {
+      setIsLoadingUserSettings(false);
+    }
+  };
+  useEffect(() => {
+    fetchSettingsMessage();
+  }, [id]);
+
+  // const posts = userPostData?.pages.flatMap(page => page.data.posts) || [];
+  // const photosPosts = photosPostData?.pages.flatMap(page => page) || [];
+  // const photosVideos = videosPostData?.pages.flatMap(page => page) || [];
+  const [posts, setPosts] = useState<any[]>([]);
+  const [photosPosts, setPhotosPosts] = useState<any[]>([]);
+  const [photosVideos, setPhotosVideos] = useState<any[]>([]);
+  const [stories, setStories] = useState<any[]>([]);
+  const menuSheetRef = useRef<BottomSheetModal>(null);
+
+  const loadMoreUsers = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) {
+      fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const loadMorePhotos = useCallback(() => {
+    if (hasNextPagePhotos && !isFetchingNextPagePhotos) {
+      fetchNextPagePhotos();
+    }
+  }, [hasNextPagePhotos, isFetchingNextPagePhotos, fetchNextPagePhotos]);
+
+  const loadMoreVideos = useCallback(() => {
+    if (hasNextPageVideos && !isFetchingNextPageVideos) {
+      fetchNextPageVideos();
+    }
+  }, [hasNextPageVideos, isFetchingNextPageVideos, fetchNextPageVideos]);
+
+  // const loadMoreStories = useCallback(() => {
+  //   if (hasNextPageStories && !isFetchingNextPageStories) {
+  //     fetchNextPageStories();
+  //   }
+  // }, [hasNextPageStories, isFetchingNextPageStories, fetchNextPageStories]);
+
+  const handleOpenSheet = useCallback(() => {
+    sheetRef.current?.present();
+  }, []);
+
+  const handleMenuPress = useCallback(() => {
+    setModalVisible(true)
+    // menuSheetRef.current?.present();
+  }, []);
+  const handleBellNotification = useCallback(()=>{
+      setBellNotification(true)
+  },[])
+
+  const handleSheetDismiss = useCallback(() => {
+    if (menuSheetRef?.current) {
+      menuSheetRef.current.dismiss();
+    }
+  }, [menuSheetRef]);
+
+  function handleAvatarPress() {
+    navigation.navigate('ImageGallery', {
+      images: [publicUser?.profile_photo!]
+    });
+  }
+
+  const handleBackToHome = useCallback(() => {
+    try {
+      console.log('[PublicProfile] handleBackToHome - Resetting to BottomTabs');
+      // Get parent navigator (RootStack) to navigate properly
+      const parent = navigation.getParent();
+      
+      if (parent) {
+        // Use parent navigator to reset to BottomTabs
+        (parent as any).dispatch(
+          CommonActions.reset({
+            index: 0,
+            routes: [
+              {
+                name: 'BottomTabs',
+                state: {
+                  index: 0,
+                  routes: [
+                    {
+                      name: 'HomeStack',
+                      state: {
+                        index: 0,
+                        routes: [{ name: 'Home' }]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          })
+        );
+      } else {
+        // Fallback: use current navigation to reset
+        navigation.dispatch(
+          CommonActions.reset({
+            index: 0,
+            routes: [
+              {
+                name: 'BottomTabs' as never,
+                state: {
+                  index: 0,
+                  routes: [
+                    {
+                      name: 'HomeStack' as never,
+                      state: {
+                        index: 0,
+                        routes: [{ name: 'Home' as never }]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          })
+        );
+      }
+    } catch (error) {
+      console.error('[PublicProfile] Error in handleBackToHome:', error);
+      // Last resort: try simple navigation
+      try {
+        const parent = navigation.getParent();
+        if (parent) {
+          (parent as any).navigate('BottomTabs');
+        } else {
+          navigation.navigate('BottomTabs' as never);
+        }
+      } catch (fallbackError) {
+        console.error('[PublicProfile] Fallback navigation also failed:', fallbackError);
+      }
+    }
+  }, [navigation]);
+
+  const handleBack = useCallback(() => {
+    // Prevent multiple rapid presses
+    if (isNavigating) {
+      console.log('[PublicProfile] Navigation already in progress, ignoring back press');
+      return;
+    }
+
+    setIsNavigating(true);
+    
+    try {
+      // Try to go back first - this should work if there's a previous screen
+      if (navigation.canGoBack()) {
+        console.log('[PublicProfile] Can go back, calling goBack()');
+        navigation.goBack();
+        // Reset flag after navigation
+        setTimeout(() => {
+          setIsNavigating(false);
+        }, 300);
+        return;
+      }
+      
+      console.log('[PublicProfile] Cannot go back, navigating to BottomTabs');
+      // If can't go back, navigate to BottomTabs using reset
+      handleBackToHome();
+    } catch (error) {
+      console.error('[PublicProfile] Navigation error in handleBack:', error);
+      // Fallback to reset if all navigation fails
+      handleBackToHome();
+    } finally {
+      // Always reset navigation flag after a delay
+      setTimeout(() => {
+        setIsNavigating(false);
+      }, 500);
+    }
+  }, [isNavigating, navigation, handleBackToHome]);
+
+  function handleNavigatePress(route: 'Followings' | 'Followers') {
+    navigation.navigate(route, {
+      user_id: id
+    });
+  }
+
+  const mutationAdd = useMutation({
+    mutationFn: async (userId: string) => {
+      await addStarUser(userId);
+    },
+    onSuccess: () => {
+      refetch();
+      show({
+        message: 'Star Given!',
+        type: 'success',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+      handleSheetDismiss();
+    },
+    onError: (e: any) => {
+      console.log('Error adding star user: ' + e);
+      show({
+        message: 'Failed to add star',
+        type: 'error',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+    }
+  });
+
+  async function handleAssignStarUser() {
+    if (publicUser?.user_id) {
+      mutationAdd.mutate(publicUser.user_id);
+    }
+  }
+
+  const mutationDelete = useMutation({
+    mutationFn: async (userId: string) => {
+      await deleteStarUser(userId);
+    },
+    onSuccess: () => {
+      refetch();
+      show({
+        message: 'Star Removed!',
+        type: 'success',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+      handleSheetDismiss();
+    },
+    onError: (e: any) => {
+      console.log('Error removing star user: ' + e);
+      show({
+        message: 'Failed to remove star',
+        type: 'error',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+    }
+  });
+
+  async function handleDeleteStarUser() {
+    if (publicUser?.user_id) {
+      mutationDelete.mutate(publicUser.user_id);
+    }
+  }
+
+  async function handleBookMarkUser(isBookMarked: boolean = false) {
+    try {
+      if(isBookMarked){
+        // handle Remove from BookMark api call
+        await removeFromBookmarkUser(publicUser?.user_id as string)
+        show({
+          message: `Remove from bookmarks`,
+          type: 'success',
+          autoHide: true,
+          position: 'center',
+          textWeight: 'bold',
+          textColor: 'white'
+        });
+      } else {
+        // handle Add into BookMark api call
+        const data = await addToBookmarkUser(publicUser?.user_id as string)
+        show({
+          message: 'User added to bookmarks',
+          type: 'success',
+          autoHide: true,
+          position: 'center',
+          textWeight: 'bold',
+          textColor: 'white'
+        });
+      }
+      // Refresh the user profile data to update the bookmark status
+      refetch();
+    } catch (error) {
+      console.log(Error)
+    }
+  }
+
+ 
+  async function handleSelectedFriend(userId: string, isSelectedFriend: boolean) {
+    try {
+      if(isSelectedFriend){
+        // handle Remove from BookMark api call
+        await removeUserFromSelectedFriendList({friend_id: [userId]})
+        // showSuccessToast('Removed from selected friend');
+        show({
+          message: `${publicUser?.username.split(' ')[0]} Removed from selected friend`,
+          type: 'success',
+          autoHide: true,
+          position: 'center',
+          textWeight: 'bold',
+          textColor: 'white'
+        });
+      } else {
+        // handle Add into BookMark api call
+        const data = await addUserToSelectedFriendList({friend_id: [userId]})
+        // showSuccessToast('User added to selected friend');
+        show({
+          message: `${publicUser?.username.split(' ')[0]} added to your selected friend`,
+          type: 'success',
+          autoHide: true,
+          position: 'center',
+          textWeight: 'bold',
+          textColor: 'white'
+        });
+        
+      }
+      // Refresh the user profile data to update the bookmark status
+      refetch();
+    } catch (error) {
+      console.log(Error)
+    }
+  }
+
+  function formatNumber(num: number): string {
+    if (num >= 1000) {
+      const formatted = (num / 1000).toFixed(1);
+      return `${
+        formatted.endsWith('.0') ? formatted.slice(0, -2) : formatted
+      }K`;
+    }
+    return num.toString();
+  }
+
+  const handleCloseSheet = useCallback(() => {
+    sheetRef.current?.dismiss();
+  }, []);
+
+  async function handleBlockUser() {
+    try {
+      if (publicUser?.is_blocked && publicUser?.user_id) {
+        await unBlockUserMutation.mutateAsync([publicUser.user_id]);
+        show({
+          message: 'User is UnBlocked',
+          type: 'success',
+          autoHide: true,
+          position: 'center',
+          textWeight: 'bold',
+          textColor: 'white'
+        });
+      } else if (!publicUser?.is_blocked && publicUser?.user_id) {
+        await blockUserMutation.mutateAsync([publicUser?.user_id]);
+        show({
+          message: 'User is blocked',
+          type: 'success',
+          autoHide: true,
+          position: 'center',
+          textWeight: 'bold',
+          textColor: 'white'
+        });
+      }
+      await refetch();
+      setIsVisibleNotice(false);
+    } catch (error) {
+      console.error(`Error in ${publicUser?.is_blocked ? 'unblocking' : 'blocking'} user:`, error);
+      show({
+        message: `Failed to ${publicUser?.is_blocked ? 'unblock' : 'block'} user`,
+        type: 'error',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+    }
+  }
+
+  async function handleReportUser() {
+    (navigation as any).navigate('ReportProfile', {
+      profileId: publicUser?.id,
+      userId: publicUser?.user_id,
+      username: publicUser?.username,
+      profilePhoto: publicUser?.profile_photo,
+      category: publicUser?.category as UserCategory
+    });
+  }
+
+  async function allRefetch() {
+    await refetchUserPosts();
+    await refetchPhotosPosts();
+    await refetchVideosPosts();
+    // await refetchStories();
+  }
+
+  function renderHeaderItem() {
+    if (isLoading || !publicUser) {
+      return null;
+    }
+
+    return (
+      <View>
+          <StyledFastImage
+            className='w-full h-[272px] rounded-t-[16px]'
+            source={
+              publicUser?.wallpaper
+                ? { uri: publicUser?.wallpaper }
+                : require('assets/images/default-wallpaper.webp')
+            }
+          />
+          <View className='flex-row items-center justify-between pl-[12px] pr-[16px] py-[16px] absolute top-10 left-0 right-0'>
+          <View>
+          <IconButton
+            onPress={handleBack}
+            className='w-10 h-10 bg-white-alpha rounded-full p-2'>
+            <BackIcon />
+          </IconButton>
+          </View>
+          <View className='flex-row items-center justify-between gap-5'>
+          {!isOwner && !publicUser?.blocked_by && publicUser?.is_following && (
+                
+            <TouchableOpacity
+              className='bg-white-alpha w-10 h-10 rounded-full p-2 items-center justify-center'
+              onPress={handleBellNotification}
+              accessibilityLabel='Notifications'
+            >
+              <NotificationIcon />
+            </TouchableOpacity>
+          )}
+           {!isOwner && !publicUser?.is_private && (
+            <IconButton
+            className='relative  bg-white-alpha h-10 w-10 rounded-full  border-0'
+            onPress={handleMenuPress}>
+            <PointsIcon color='white' width={24} height={24} />
+            </IconButton>
+           )}
+           
+              
+               
+          </View>
+          </View>
+          <View className='mt-[-60px] rounded-tl-[50px] bg-[#131420] rounded-tr-[50px]'>
+            <ProfileScreenAvatar
+              onPress={handleAvatarPress}
+              category={publicUser?.category as UserCategory}
+              imageUrl={publicUser?.profile_photo}
+              className={`border-4 ${
+                publicUser?.category === 'GRAY' ? 'border-gray-400' :
+                publicUser?.category === 'GREEN' ? 'border-green-500' :
+                publicUser?.category === 'RED' ? 'border-red-500' :
+                publicUser?.category === 'PURPLE' ? 'border-purple-500' :
+                'border-gray-400'  // default fallback
+              } rounded-full mt-[-50px]`}
+            />
+            <View className='flex-row gap-2 items-center justify-center'>
+              <View>
+              <Title className='text-2xl text-center mt-4'>
+                {publicUser?.username}
+              </Title>
+              </View>
+             
+              {publicUser?.is_star && (
+
+              <View className='border flex-row items-center justify-center gap-2 border-[#F6B51E] rounded-3xl py-[2px] pl-2 pr-3   w-auto relative top-2'>
+                <StarFullIcon
+                  color='#FFC700'
+                  width={12}
+                  height={12}
+                  className=' -top-1'
+                />
+                <Text className='text-[#F6B51E] text-[13px]   relative  font-int-medium'>{publicUser?.total_stars}</Text>
+                </View>
+              )}
+            </View>
+            <TextPrimary className='text-center text-[#FFFFFFCC] text-[15px] font-normal font-int-regular  mb-1 '>
+              @{publicUser?.nickname}
+            </TextPrimary>
+            {publicUser?.description && (
+              <Text className='font-inter text-xs font-medium text-center text-gray-5 mt-1'>
+                {publicUser?.description}
+              </Text>
+            )}
+              {!isOwner && !publicUser.blocked_by && (
+                <Fragment>
+              <View className='flex-row items-center justify-between ml-[4px] mr-[12px]  mt-6'>
+                
+                  <PublicProfileFollowButton
+                    userId={id}
+                    username={publicUser?.username ?? ''}
+                    isFollowing={publicUser?.is_following ?? false}
+                    isMessageNotAllowed={messageText === 'false'}
+                    isPrivate={publicUser?.is_private ?? false}
+                  />
+                
+                {
+                 messageText !== 'false' ? (
+                  <View>
+                    <PublicProfileChatButton
+                      userId={id}
+                      messageBtnText={messageText}
+                    />
+                  </View>
+                ) : null}
+                <View className='w-11 h-11 border flex-row items-center justify-center border-gray-10 rounded-lg mb-2 relative top-1 right-2'>
+                    <DollarCircle />
+                </View>
+              </View>
+               { isFinancialDataLoading
+                ? <LoadingIndicator/>
+                : <View className='flex-row justify-between items-center mx-7 px-2 mt-4'>
+              <View className='flex-column justify-center items-center'>
+              <View>
+                <Text 
+                className='text-[13px] font-normal text-[#FFFFFF99] font-int-regular'
+                >All Time Profit
+                </Text>
+              </View>
+              <View>
+                <TextPrimary numberOfLines={1}>
+                  {publicUser?.show_total_earned
+                    ? `$${formatTwoDecimals(userFinancialData?.all_time_profit)}`
+                    : '*****'}
+                </TextPrimary>
+              </View>
+              </View>
+              <View className='flex-column'>
+              <View>
+                <Text 
+                className='text-[13px] font-normal text-[#FFFFFF99] font-int-regular'
+                >Balance
+                </Text>
+              </View>
+              <View>
+                <TextPrimary numberOfLines={1}>
+                  {publicUser?.show_balance
+                    ? `$${formatTwoDecimals(userFinancialData?.balance_usd)}`
+                    : '*****'}
+                </TextPrimary>
+              </View>
+              </View>
+              <View className='flex-column'>
+              <View>
+                <Text 
+                className='text-[13px] font-normal text-[#FFFFFF99] font-int-regular'
+                >Monthly Earnings
+                </Text>
+              </View>
+              <View>
+                <TextPrimary numberOfLines={1}>
+                  {publicUser?.show_last_mounth_profit
+                    ? (userFinancialData?.monthly_earning == null
+                          ? '$0.00'
+                          : `$${formatTwoDecimals(userFinancialData?.monthly_earning)}`)
+                    : '*****'}
+                </TextPrimary>
+              </View>
+              </View>
+                </View>
+                }
+              </Fragment>
+             )}
+
+            {!publicUser?.blocked_by && (
+              <View className='mx-[20px] rounded-lg flex-row items-center bg-blue-16  px-4 py-2 justify-between mt-3'>
+                <TouchableOpacity className='items-center'>
+                  <Text className='font-inter text-base font-medium text-lm-primary'>
+                    {publicUser?.total_posts}
+                  </Text>
+                  <Text className='font-inter text-xs font-normal text-gray-1'>
+                    Posts
+                  </Text>
+                </TouchableOpacity>
+                <View className='h-9 w-[1px] bg-blue-2' />
+                <TouchableOpacity
+                  className='items-center'
+                  onPress={() => handleNavigatePress('Followers')}>
+                  <Text className='font-inter text-base font-medium text-lm-primary'>
+                    {formatNumber(publicUser?.followers ?? 0)}
+                  </Text>
+                  <Text className='font-inter text-xs font-normal text-gray-1'>
+                    Followers
+                  </Text>
+                </TouchableOpacity>
+                <View className='h-9 w-[1px] bg-blue-2' />
+                <TouchableOpacity
+                  className='items-center'
+                  onPress={() => handleNavigatePress('Followings')}>
+                  <Text className='font-inter text-base font-medium text-lm-primary'>
+                    {formatNumber(publicUser?.followings ?? 0)}
+                  </Text>
+                  <Text className='font-inter text-xs font-normal text-gray-1'>
+                    Following
+                  </Text>
+                </TouchableOpacity>
+                <View className='h-9 w-[1px] bg-blue-2' />
+                <TouchableOpacity className='items-center'>
+                  <Text className='font-inter text-base font-medium text-lm-primary'>
+                    {publicUser?.total_likes}
+                  </Text>
+                  <Text className='font-inter text-xs font-normal text-gray-1'>
+                    Likes
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+             {!publicUser?.is_private && !publicUser?.blocked_by ? (
+              <View className='flex-row items-center justify-between gap-2 mx-8 py-2 my-3'>
+                {PROFILE_TAB_BUTTONS.map(tab => {
+                  const Icon = tab.icon;
+                  return (
+                  <TouchableOpacity
+                    key={tab.id}
+                     className={`flex flex-row gap-2 w-24 h-10 justify-center items-center ${
+                      tab.id === selectedTabId
+                        ? 'bg-white-alpha rounded-lg pb-2 py-2'
+                        : 'border-transparent'
+                    }`}
+                    onPress={() => {
+                      console.log('📖 [PublicProfile] Tab pressed:', tab.id, tab.text);
+                      setSelectedTabId(tab.id);
+                    }}>
+                            {Icon ? <Icon width={16} height={16} /> : null}
+                    <Text
+                      className={`text-xs font-normal ${
+                        tab.id === selectedTabId ? 'opacity-100' : 'opacity-30'
+                      } text-white`}>
+                      {tab.text}
+                    </Text>
+                  </TouchableOpacity>
+                )})}
+              </View>
+            ):(
+              <>
+      <View className="items-center px-8 py-6 mb-10">
+      <View className="w-16 h-16  items-center justify-center mb-3">
+              <PostLockIcon />
+      </View>
+
+      <Text className="text-gray-20 text-[24px] font-semibold text-center">
+        This is a private profile
+      </Text>
+
+      <Text className="text-gray-21 text-base text-center leading-6 mt-3">
+        {publicUser?.blocked_by ?
+          `${publicUser?.username ?? 'This user'} has restricted access\nto their profile.`
+          :
+          publicUser?.is_private && 
+          `Send ${publicUser?.username ?? 'This user'} a follow request\nto see their profile.`
+        }
+      </Text>
+    </View>
+    <View className='mb-10' />
+
+              </>
+            )}
+          </View>
+        </View>
+    );
+  }
+
+  const tabData = [
+    {
+      id: PROFILE_TAB_BUTTONS[0]?.id, // Posts (id: 0)
+      data: posts,
+      loadMore: loadMoreUsers,
+      refetchPosts: refetchUserPosts,
+      isLoadingPosts: isLoadingUserPost,
+      isFetchingNextPage: isFetchingNextPage
+    },
+    // {
+    //   id: PROFILE_TAB_BUTTONS[1]?.id, // Stories (id: 2)
+    //   data: stories,
+    //   loadMore: loadMoreStories,
+    //   refetchPosts: refetchStories,
+    //   isLoadingPosts: isLoadingStories,
+    //   isFetchingNextPage: isFetchingNextPageStories
+    // },
+    {
+      id: PROFILE_TAB_BUTTONS[2]?.id, // Reels (id: 3) - using photosPosts for now
+      data: photosPosts,
+      loadMore: loadMorePhotos,
+      refetchPosts: refetchPhotosPosts,
+      isLoadingPosts: isLoadingPhotosPost,
+      isFetchingNextPage: isFetchingNextPagePhotos
+    }
+  ];
+
+  const { data, loadMore, refetchPosts, isLoadingPosts, isFetchingNextPage: isFetchingNextPageData } = tabData.find(
+    tab => tab.id === selectedTabId
+  ) || {
+    data: [],
+    loadMore: () => {},
+    refetchPosts: () => {},
+    isLoadingPosts: false,
+    isFetchingNextPage: false
+  };
+
+  const handleLike = useCallback(
+    (postId: number) => {
+      if (selectedTabId === 0) {
+        const updatedPosts = posts.map(post =>
+          post.id === postId
+            ? {
+                ...post,
+                is_liked: !post.is_liked,
+                total_likes: post.is_liked
+                  ? post.total_likes - 1
+                  : post.total_likes + 1
+              }
+            : post
+        );
+        setPosts(updatedPosts);
+      }
+      if (selectedTabId === 2) {
+        const updatedPosts = photosPosts.map(post =>
+          post.id === postId
+            ? {
+                ...post,
+                is_liked: !post.is_liked,
+                total_likes: post.is_liked
+                  ? post.total_likes - 1
+                  : post.total_likes + 1
+              }
+            : post
+        );
+        setPhotosPosts(updatedPosts);
+      }
+      if (selectedTabId === 3) {
+        const updatedPosts = photosVideos.map(post =>
+          post.id === postId
+            ? {
+                ...post,
+                is_liked: !post.is_liked,
+                total_likes: post.is_liked
+                  ? post.total_likes - 1
+                  : post.total_likes + 1
+              }
+            : post
+        );
+        setPhotosVideos(updatedPosts);
+      }
+    },
+    [posts, photosPosts, photosVideos, selectedTabId]
+  );
+
+  const handleComents = useCallback(
+    (postId: number) => {
+      if (selectedTabId === 0) {
+        const updatedPosts = posts.map(post =>
+          post.id === postId
+            ? {
+                ...post,
+                total_comments: post.total_comments + 1
+              }
+            : post
+        );
+        setPosts(updatedPosts);
+      }
+      if (selectedTabId === 2) {
+        const updatedPosts = photosPosts.map(post =>
+          post.id === postId
+            ? {
+                ...post,
+                total_comments: post.total_comments + 1
+              }
+            : post
+        );
+        setPhotosPosts(updatedPosts);
+      }
+      if (selectedTabId === 3) {
+        const updatedPosts = photosVideos.map(post =>
+          post.id === postId
+            ? {
+                ...post,
+                total_comments: post.total_comments + 1
+              }
+            : post
+        );
+        setPhotosVideos(updatedPosts);
+      }
+    },
+    [posts, photosPosts, photosVideos, selectedTabId]
+  );
+
+  const handleRepost = useCallback(
+    (postId: number) => {
+      if (selectedTabId === 0) {
+        const updatedPosts = posts.map(post =>
+          post.id === postId
+            ? {
+                ...post,
+                total_reposts: post.total_reposts + 1
+              }
+            : post
+        );
+        setPosts(updatedPosts);
+      }
+      if (selectedTabId === 2) {
+        const updatedPosts = photosPosts.map(post =>
+          post.id === postId
+            ? {
+                ...post,
+                total_reposts: post.total_reposts + 1
+              }
+            : post
+        );
+        setPhotosPosts(updatedPosts);
+      }
+      if (selectedTabId === 3) {
+        const updatedPosts = photosVideos.map(post =>
+          post.id === postId
+            ? {
+                ...post,
+                total_reposts: post.total_reposts + 1
+              }
+            : post
+        );
+        setPhotosVideos(updatedPosts);
+      }
+    },
+    [posts, photosPosts, photosVideos, selectedTabId]
+  );
+
+  // Handle hardware back button (Android)
+  useEffect(() => {
+    const backHandler = BackHandler.addEventListener('hardwareBackPress', () => {
+      console.log('[PublicProfile] Hardware back button pressed');
+      handleBack();
+      return true; // Prevent default back behavior
+    });
+
+    return () => {
+      backHandler.remove();
+    };
+  }, [handleBack]);
+
+  useEffect(() => {
+    setPosts(userPostData?.pages.flatMap(page => page.data.posts) || []);
+  }, [userPostData]);
+
+  useEffect(() => {
+    setPhotosPosts(photosPostData?.pages.flatMap(page => page) || []);
+  }, [photosPostData]);
+
+  useEffect(() => {
+    setPhotosVideos(videosPostData?.pages.flatMap(page => page) || []);
+  }, [videosPostData]);
+
+  // useEffect(() => {
+  //   const storiesList = storiesData?.pages.flatMap(page => page.data || []) || [];
+  //   console.log('📖 [PublicProfile] Stories data updated:', {
+  //     pagesCount: storiesData?.pages?.length || 0,
+  //     storiesCount: storiesList.length,
+  //     isLoading: isLoadingStories,
+  //     selectedTabId,
+  //     isStoriesTab: selectedTabId === PROFILE_TAB_BUTTONS[1]?.id,
+  //     publicUserId: publicUser?.user_id
+  //   });
+  //   setStories(storiesList);
+  // }, [storiesData, isLoadingStories, selectedTabId, publicUser?.user_id]);
+
+  // // Refetch data when tab changes
+  // useEffect(() => {
+  //   console.log('📖 [PublicProfile] Tab changed to:', selectedTabId);
+    
+  //   if (selectedTabId === PROFILE_TAB_BUTTONS[0]?.id) {
+  //     // Posts tab - refetch posts if needed
+  //     console.log('📖 [PublicProfile] Posts tab selected, refetching posts...');
+  //     refetchUserPosts();
+  //   } else if (selectedTabId === PROFILE_TAB_BUTTONS[1]?.id) {
+  //     // Stories tab - refetch stories if needed
+  //     if (publicUser?.user_id) {
+  //       console.log('📖 [PublicProfile] Stories tab selected, refetching stories...', {
+  //         isLoadingStories,
+  //         storiesCount: stories.length,
+  //         hasStoriesData: !!storiesData,
+  //         pagesCount: storiesData?.pages?.length || 0
+  //       });
+        
+  //       // Always refetch when tab is selected
+  //       if (!isLoadingStories) {
+  //         refetchStories();
+  //       }
+  //     }
+  //   } else if (selectedTabId === PROFILE_TAB_BUTTONS[2]?.id) {
+  //     // Reels tab - refetch photos/reels if needed
+  //     console.log('📖 [PublicProfile] Reels tab selected, refetching reels...');
+  //     refetchPhotosPosts();
+  //   }
+  // }, [selectedTabId, publicUser?.user_id, isLoadingStories, stories.length, storiesData, refetchStories, refetchUserPosts, refetchPhotosPosts]);
+
+  function handleCopyUserProfile() {
+    const link = referralLink || (publicUser?.username ? `https://api.alemx.com/user/profile/${publicUser?.user_id}` : '');
+    if (link) {
+      Clipboard.setString(link);
+      show({
+        message: 'Copied',
+        type: 'success',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+    } else {
+      
+    }
+  }
+
+  // Early return for loading state
+  if (isLoading || isLoadingUserSettings) {
+    return <LoadingModal />;
+  }
+
+  // Early return if no public user data
+  if (!publicUser) {
+    return (
+      <SafeAreaView className='flex-1 bg-[#131420]' edges={['bottom', 'left', 'right']}>
+        <StatusBar translucent backgroundColor='transparent' />
+        <View className='flex-1 justify-center items-center'>
+          <TextPrimary className='text-white text-center'>Loading profile...</TextPrimary>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // For private/blocked profiles - render header only
+  if ((publicUser?.blocked_by || publicUser?.is_private) && !isOwner) {
+    return (
+      <SafeAreaView className='flex-1 bg-[#131420]' edges={['bottom', 'left', 'right']}>
+        <StatusBar translucent backgroundColor='transparent' />
+        <View className='flex-1'>
+          {renderHeaderItem()}
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // For public profiles with posts - use FlashList
+  return (
+    <SafeAreaView className='flex-1 bg-[#131420]' edges={['bottom', 'left', 'right']}>
+      <StatusBar translucent backgroundColor='transparent' />
+      <FlashList
+        data={isLoadingPosts && data.length === 0 ? Array.from({ length: 3 }, (_, i) => ({ id: `skeleton-${i}`, isSkeleton: true })) : (Array.isArray(data) ? data : [])}
+        estimatedItemSize={200}
+        keyExtractor={(item, index) => item?.isSkeleton ? `skeleton-${item.id}` : (selectedTabId === PROFILE_TAB_BUTTONS[1]?.id ? `story-${index}` : `post-${index}`)}
+        renderItem={({ item }) => (
+          <View className='px-4 mt-2'>
+            {item?.isSkeleton ? (
+              <PostSkeleton />
+            ) : selectedTabId === PROFILE_TAB_BUTTONS[1]?.id ? (
+              // Stories tab - render story item
+              <View className='bg-dm-primary rounded-2xl p-4 border border-gray-10'>
+                <Text className='text-lm-primary font-inter text-base font-semibold mb-2'>
+                  Story #{item?.id || item?.story_id || 'Unknown'}
+                </Text>
+                <Text className='text-gray-5 font-inter text-sm'>
+                  {item?.created ? new Date(item.created).toLocaleDateString() : item?.updated ? new Date(item.updated).toLocaleDateString() : 'No date'}
+                </Text>
+                {item?.view_count !== undefined && (
+                  <Text className='text-gray-5 font-inter text-xs mt-1'>
+                    Views: {item.view_count}
+                  </Text>
+                )}
+              </View>
+            ) : (
+              <ProfilePosts
+                item={item}
+                refetch={allRefetch}
+                isPublic
+                toggleFeedLike={handleLike}
+                toggleFeedComents={handleComents}
+                toggleFeedRepost={handleRepost}
+              />
+            )}
+          </View>
+        )}
+        ListHeaderComponent={() => (
+          <View>
+            {renderHeaderItem()}
+          </View>
+        )}
+        ListFooterComponent={() => (
+          <View style={{ height: 50 }}>
+            {isFetchingNextPageData ? (
+              <View className='py-4 items-center justify-center'>
+                <ActivityIndicator size='small' color='#ffffff' />
+              </View>
+            ) : (!data || data.length === 0) && !isLoadingPosts ? (
+              <TextSecondary className='text-center mt-4'>
+                {selectedTabId === PROFILE_TAB_BUTTONS[1]?.id ? 'No stories found' : 'No posts found'}
+              </TextSecondary>
+            ) : null}
+          </View>
+        )}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.5}
+        onRefresh={() => {
+          refetch();
+          refetchPosts();
+        }}
+        // refreshing={isLoading || isLoadingPosts}
+        showsVerticalScrollIndicator={false}
+        removeClippedSubviews={true}
+        maxToRenderPerBatch={3}
+        windowSize={5}
+      />
+
+      <NoticeModal
+        isOpen={isVisibleNotice}
+        setIsOpen={setIsVisibleNotice}
+        title={
+          publicUser?.is_blocked
+            ? 'Are you sure you want to unblock this user?'
+            : 'Are you sure you want to block this user?'
+        }
+        btnText={publicUser?.is_blocked ? 'Yes, unblock' : 'Yes, block'}
+        handleBtnClick={handleBlockUser}
+        type='bad'
+      />
+      {/* <ReportActionSheet
+        sheetRef={reportRef}
+        handleSendReport={handleReportUser}
+      /> */}
+      <MenuSheet ref={menuSheetRef} height={profileBtns.length * 50}>
+        {profileBtns.map(btn => (
+          <MenuSheetButton
+            key={btn.text}
+            icon={btn.icon}
+            text={btn.text}
+            textColor={btn.textColor}
+            onPress={btn.onPress}
+          />
+        ))}
+      </MenuSheet>
+      <ActionSheetScroll ref={sheetRef} height={176} isLine>
+        <View className='flex-1 max-h-[155px] pt-4'>
+          <ShareLinks
+            referralLink={referralLink}
+            title='Share profile'
+            handleCloseSheet={handleCloseSheet}
+          />
+        </View>
+      </ActionSheetScroll>
+
+      <PopoverMenuModal
+        visible={modalVisible}
+        onClose={() => setModalVisible(false)}
+        items={profileBtns.map(btn => ({
+          icon: btn.icon,
+          text: btn.text,
+          textColor: btn.textColor,
+          onPress: () => {
+            setModalVisible(false);
+            btn.onPress?.({ nativeEvent: {} } as any);
+          }
+        }))}
+        minWidth={240}
+        anchor={{ top: 60, right: 16 }} 
+      />
+    <PopoverMenuModal
+      visible={bellNotification}
+      onClose={() => setBellNotification(false)}
+      items={notificationBtns.map(btn => ({
+        icon: btn.icon,
+        text: btn.text,
+        textColor: btn.textColor,
+        onPress: () => {
+          setBellNotification(false);
+          btn.onPress?.({ nativeEvent: {} } as any);
+        }
+      }))}
+      minWidth={240}
+      anchor={{ top: 60, right: 16 }}
+    />
+    </SafeAreaView>
+  );
+}
+
+export default PublicProfileScreen;

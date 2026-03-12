@@ -1,0 +1,1 @@
+export type AccountStatus = 'CONTACT_VERIFICATION' | 'ACCOUNT_SETUP' | 'ACTIVE' | 'DEACTIVATED';

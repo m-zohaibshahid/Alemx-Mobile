@@ -1,0 +1,16 @@
+current directory: /Users/pc/Documents/Alemx-Mobile/alemx-mobile/vendor/bundle/ruby/3.2.0/gems/json-2.7.1/ext/json
+/Users/pc/.rbenv/versions/3.2.0/bin/ruby -I /Users/pc/.rbenv/versions/3.2.0/lib/ruby/3.2.0 extconf.rb
+creating Makefile
+
+current directory: /Users/pc/Documents/Alemx-Mobile/alemx-mobile/vendor/bundle/ruby/3.2.0/gems/json-2.7.1/ext/json
+make DESTDIR\= sitearchdir\=./.gem.20251031-40378-oihvcx sitelibdir\=./.gem.20251031-40378-oihvcx clean
+
+current directory: /Users/pc/Documents/Alemx-Mobile/alemx-mobile/vendor/bundle/ruby/3.2.0/gems/json-2.7.1/ext/json
+make DESTDIR\= sitearchdir\=./.gem.20251031-40378-oihvcx sitelibdir\=./.gem.20251031-40378-oihvcx
+make: Nothing to be done for `all'.
+
+current directory: /Users/pc/Documents/Alemx-Mobile/alemx-mobile/vendor/bundle/ruby/3.2.0/gems/json-2.7.1/ext/json
+make DESTDIR\= sitearchdir\=./.gem.20251031-40378-oihvcx sitelibdir\=./.gem.20251031-40378-oihvcx install
+
+current directory: /Users/pc/Documents/Alemx-Mobile/alemx-mobile/vendor/bundle/ruby/3.2.0/gems/json-2.7.1/ext/json
+make DESTDIR\= sitearchdir\=./.gem.20251031-40378-oihvcx sitelibdir\=./.gem.20251031-40378-oihvcx clean

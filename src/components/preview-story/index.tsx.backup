@@ -1,0 +1,2553 @@
+import React, { useEffect, useState, useRef, useCallback, useContext } from 'react';
+import {
+  Animated,
+  Dimensions,
+  Easing,
+  Image,
+  Keyboard,
+  PanResponder,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  TouchableWithoutFeedback,
+  View,
+  AppState,
+  BackHandler,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native';
+import { IS_IOS } from 'lib/constants/platform';
+import {
+  showErrorToast,
+  showSuccessToast,
+  showUndoToast
+} from 'lib/utils/toast';
+
+import RNFS from 'react-native-fs';
+import TrackPlayer, {
+  Event,
+  useTrackPlayerEvents
+} from 'react-native-track-player';
+
+import { StoriesData, StoryMusic } from 'navigation/screens/add-story';
+import UserAvatar from 'components/avatar/user';
+import IconButton from 'components/icon-button';
+import MenuSheet from 'components/bottom-sheets/menu-sheet';
+import useUser from 'store/user';
+import MenuSheetButton from 'components/menu-sheet-button';
+import { smileData } from 'components/post-controllers/smile-data';
+import type { MenuSheetButtonProps } from 'components/menu-sheet-button';
+import CustomComments from 'components/custom-comments';
+import TextMessage from 'components/text-message';
+import ReportActionSheet from 'components/report-action-sheet';
+import NoticeModal from 'components/NoticeModal';
+import { generateUniqueId } from 'lib/utils/generateUniqueId';
+import { createStoryComment } from 'services/stories/create-story-comment';
+import { reactionStory } from 'services/stories/reaction-story';
+import { deleteStory } from 'services/stories/delete-story';
+import { hideStory } from 'services/stories/hide-story';
+import { StoriesContentData } from 'navigation/screens/add-story';
+import FastImage from 'react-native-fast-image';
+import type { User } from 'types/base/User';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
+import { useRoute, RouteProp, useNavigation, useFocusEffect } from '@react-navigation/native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import CloseIcon from 'assets/svgs/closeTiny.svg';
+import NoValumeIcon from 'assets/svgs/no-sound-icon.svg';
+import ValumeIcon from 'assets/svgs/sound-icon.svg';
+import DeleteIcon from 'assets/svgs/delete-white-icon.svg';
+import ChatIcon from 'assets/svgs/chat-story.svg';
+import HeartIcon from 'assets/svgs/unliked-icon.svg';
+import HeartFullIcon from 'assets/svgs/liked-icon.svg';
+import ShareIcon from 'assets/svgs/shareIcon.svg'
+import DollarIcon from 'assets/svgs/dollar-icon.svg'
+import PointsIcon from 'assets/svgs/points.svg';
+import UserIcon from 'assets/svgs/User.svg';
+import FlagIcon from 'assets/svgs/flag.svg';
+import TrashIcon from 'assets/svgs/trash.svg';
+import OffEyeIcon from 'assets/svgs/off-eye.svg';
+import { unhideStory } from 'services/stories/unhide-story';
+import LoadingModal from 'components/modals/loading';
+import UploadProgressModal from 'components/modals/upload-progress';
+import { LocationDataResponse } from 'types/form/adv-form';
+import { fetchShareReelLinkToStory } from 'services/reels/fetch-share-link';
+import { ReelTextsData } from 'types/services/reels';
+import { COLORS } from 'lib/colors';
+import { trackStoryView } from 'services/stories/analytics';
+import Video from 'react-native-video';
+import StyledVideo from 'components/styled/video';
+import PalleteIcon from 'assets/svgs/palette.svg'
+import MusicIcon from 'assets/svgs/MusicNote.svg'
+import TextIcon from 'assets/svgs/Text.svg'
+import StickerSimileIcon from 'assets/svgs/StickerSmile.svg'
+import HistoryIconn from 'assets/svgs/History.svg'
+import EmojiIcon from 'assets/svgs/emoji-icon.svg';
+import MessageIcon from 'assets/svgs/comment-icon.svg';
+import MessageSendIcon from 'assets/svgs/comment-send-icon.svg';
+import ArrowIcon from 'assets/svgs/arrowIcon.svg'
+import ShareBottomSheet from 'components/share-story';
+import StoryMenu from 'components/story-menu';
+import SaveConfirmation from 'components/save-confirmation';
+import DonateModal from 'components/posts-donates/DonateModal';
+import DeleteStoryModal from 'components/delete-story';
+import { saveStoryToDevice } from 'services/stories/save-story';
+import StoryPrivacyModal from 'components/story-privacy-modal';
+import HideAuthorModal from 'components/profile-posts/hideAuthor-modal';
+import { reportStory } from 'services/stories/report-story';
+import ShareStoryActionSheet from 'components/share-story-action-sheet';
+import { useNotInterestedPost, useTurnOffStoryNotifications, useTurnOnStoryNotifications } from 'services/stories/bookmark-story';
+import MediaEditor from 'components/media-editor';
+import MusicActionSheet from 'components/music-action-sheet';
+import MusicButtons from 'components/music_replace_btn';
+import useUnfollow from 'services/user/use-unfollow';
+import { EnergeticMusicItem } from 'services/music/stories/energetic-music';
+import { AppToastContext } from 'wallet/common/components/AppToast/context';
+import DeleteStoryFilesModal from 'components/delete-story-modal';
+
+interface PreviewStoryProps {
+  stories: StoriesData;
+  setStories: React.Dispatch<React.SetStateAction<StoriesData>>;
+  onLikePress: (storyIndex: number) => void;
+  onDeletePress: (storyIndex: number) => void;
+  onStoryEnd?: (storyIndex: number) => void;
+  setLikedStories?: (updates: Partial<StoryContent>, storyIndex: number) => void;
+  handleClose: () => void;
+  release?: boolean;
+  preview?: boolean;
+  initialStoryIndex?: number;
+  onStoryIndexChange?: (currentStoryIndex: number) => void;
+  handleBack?: () => void;
+  createStory?: () => void;
+  user: User | null;
+  music: StoryMusic | null;
+  setMusic: (value: StoryMusic | null) => void;
+  customTapLeft?: (value: string) => void;
+  customTapRight?: (value: string) => void;
+  previewLocation?: LocationDataResponse | null;
+  archive?: boolean;
+  isActive?: boolean;
+  postData?: { mediaUrls: string[]; description: string; postLink: string };
+  storyPrivacy?: any;
+  setStoryPrivacy?: (value: any) => void;
+  refetchStories?: () => void;
+}
+interface StoryContent {
+  id: string;
+  isLiked?: boolean;
+  totalLikes?: number;
+  [key: string]: any;
+}
+export interface ActiveStoryData {
+  created: string;
+  content: {
+    path: string;
+    isRawPhoto: boolean;
+    height: number;
+    orientation: string;
+    width: number;
+    uri: string;
+    id: number;
+    story_id?: string;
+    fileName: string;
+    fileSize: number;
+    type: string;
+    videoUrl?: string;
+  };
+  text:
+  | {
+    text: string;
+    x: number;
+    y: number;
+  }[]
+  | null;
+  type: string;
+  totalLikes: number;
+  totalComments: number;
+  isLiked: boolean;
+  location?: null | {
+    name: string;
+    city: string;
+    state: string;
+    country: string;
+    latitude: number;
+    longitude: number;
+  };
+  allow_comments?: boolean;
+  music?: [{
+    id: number;
+    music_url: string;
+    created: string;
+    status: string;
+  }]
+}
+
+export interface MediaItem {
+  id: string;
+  uri: string;
+  mediaType: 'photo' | 'video';
+  width?: number;
+  height?: number;
+  fileName?: string;
+  fileSize?: number;
+  duration?: number;
+  type?: string;
+  setMusic?: () => void;
+};
+
+interface StoryContentData {
+  media: MediaItem[];
+  display_mode: 'grid' | 'carousel';
+}
+
+const MAX_PREVIEW_TIME = 10000;
+
+interface PreviewStoryRouteParams {
+  reel?: any;
+}
+
+function PreviewStory({
+  stories,
+  setStories,
+  onLikePress,
+  onDeletePress,
+  onStoryEnd,
+  setLikedStories,
+  handleClose,
+  release = false,
+  preview = false,
+  initialStoryIndex,
+  onStoryIndexChange,
+  handleBack,
+  createStory,
+  user,
+  music,
+  setMusic,
+  customTapLeft,
+  customTapRight,
+  previewLocation,
+  archive = false,
+  isActive = true,
+  storyPrivacy,
+  setStoryPrivacy,
+  postData,
+  refetchStories,
+}: PreviewStoryProps) {
+  const [currentStoryIndex, setCurrentStoryIndex] = useState(initialStoryIndex ?? 0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [videoDuration, setVideoDuration] = useState<number | null>(null);
+  const [isLongPress, setIsLongPress] = useState(false);
+  const [isEmojiPickerShowing, setIsEmojiPickerShowing] = useState(false);
+  const progressAnim = useRef(new Animated.Value(0)).current;
+  const remainingTime = useRef(MAX_PREVIEW_TIME);
+  const videoPlayerRef = useRef<any>(null);
+  let longPressTimer = useRef<NodeJS.Timeout | null>(null);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isLike, setIsLike] = useState(false);
+
+  // Store original stories state for reset functionality
+  const originalStoriesRef = useRef<StoriesData | null>(null);
+  const originalMusicRef = useRef<StoryMusic | null>(null);
+
+  // Save original state on mount
+  useEffect(() => {
+    if (!originalStoriesRef.current && stories) {
+      originalStoriesRef.current = JSON.parse(JSON.stringify(stories));
+      originalMusicRef.current = music ? JSON.parse(JSON.stringify(music)) : null;
+    }
+  }, [stories, music]);
+
+  const activeStory: ActiveStoryData =
+    (stories?.content[currentStoryIndex] as unknown as ActiveStoryData) || null;
+  const [isShareOpen, setShareOpen] = useState(false);
+  const menuSheetRef = useRef<BottomSheetModal>(null);
+  const ownerUser = useUser(state => state.user);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+  const [issmileSelect, setIsSmileSelect] = useState(false);
+  const [textComment, setTextComment] = useState('');
+  const sheetRef = useRef<BottomSheetModal>(null);
+  const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const [selectedPrivacyOption, setSelectedPrivacyOption] =
+    useState<"everyone" | "followers" | "close" | "selected" | "nobody">(
+      "everyone"
+    );
+
+  console.log('selectedPrivacyOption in PreviewStory:', selectedPrivacyOption);
+
+  const { mutate: notInterested } = useNotInterestedPost();
+  const { mutate: unfollow } = useUnfollow();
+  const reportRef = useRef<BottomSheetModal>(null);
+  const [isVisibleNotice, setIsVisibleNotice] = useState(false);
+  const [isVisibleHideAuthor, setIsVisibleHideAuthor] = useState(false)
+  const [typeNotice, setTypeNotice] = useState<'delete' | 'hide' | null>(null);
+  const [windowWidth, setWindowWidth] = useState(
+    Dimensions.get('window').width
+  );
+  const [deleteStoryView, setDeleteStoryView] = useState(false)
+  const [showStoryMenu, setShowStoryMenu] = useState<boolean>(false);
+  const [storyMenu, setStoryMenu] = useState<boolean>(false);
+  const [isMediaEditorVisible, setIsMediaEditorVisible] = useState(false);
+  const [selectedThumbnailIndex, setSelectedThumbnailIndex] = useState<number | null>(null);
+  const [storyId, setStoryId] = useState<number>()
+  const [selectedMediaItem, setSelectedMediaItem] = useState<MediaItem | null>(null);
+  const [showSaveConfirmation, setShowSaveConfirmation] = useState<boolean>(false);
+  const [windowHeight, setWindowHeight] = useState(
+    Dimensions.get('window').height
+  );
+  const [showComments, setShowComments] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadMessage, setUploadMessage] = useState('Publishing story...');
+  const lastMusicUrlRef = useRef<string | null>(null);
+  const playerInitializedRef = useRef(false);
+  const [debugInfo, setDebugInfo] = useState<{ current?: string; queue?: any[]; state?: number | null }>({});
+  const preloadedUrlsRef = useRef<Record<string, boolean>>({});
+  const preloadedResolvedMap = useRef<Record<string, string>>({});
+  const preloadedVideoMap = useRef<Record<string, string>>({});
+  const isPreloadingVideoRef = useRef<Record<string, boolean>>({});
+  const commentRef = useRef<TextInput>(null);
+  const navigation = useNavigation();
+  const { show } = useContext(AppToastContext);
+  const route =
+    useRoute<RouteProp<{ params: PreviewStoryRouteParams }, 'params'>>();
+  const reel = route.params?.reel;
+  const reelPreviewImage = reel?.reel_images?.[0]?.images?.image_url;
+  const turnOnStoryNotifications = useTurnOnStoryNotifications();
+  const turnOffStoryNotifications = useTurnOffStoryNotifications();
+  const [isNotificationOn, setIsNotificationOn] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const hasText = textComment.trim().length > 0;
+  const isVideo =
+    typeof reelPreviewImage === 'string' &&
+    (reelPreviewImage.endsWith('.mp4') ||
+      reelPreviewImage.endsWith('.mov') ||
+      reelPreviewImage.endsWith('.avi') ||
+      reelPreviewImage.endsWith('.MP4'));
+  const reelPreviewMusic = reel?.reel_music?.[0]?.music?.music_url;
+  const hasMusicForCurrent = Boolean(
+    reelPreviewMusic || music?.uri || (activeStory?.music && activeStory.music.length && activeStory.music[0]?.music_url)
+  );
+  const donateSheetRef = useRef<BottomSheetModal>(null);
+  const shareRef = useRef<BottomSheetModal>(null);
+  const handleOpenSheet = useCallback(() => {
+    sheetRef.current?.present();
+    setIsSheetOpen(true);
+  }, []);
+  const PublishMultiRef = useRef<BottomSheetModal>(null);
+  const PrivacyModalRef = useRef<BottomSheetModal>(null);
+  const StoryMusicModalRef = useRef<BottomSheetModal>(null);
+  const [gallerySelectedItems, setGallerySelectedItems] = useState<MediaItem[]>([]);
+  const [currentMediaIndex, setCurrentMediaIndex] = useState(0);
+  const [showDeleteFilesModal, setShowDeleteFilesModal] = useState(false);
+  // Whether bottom reply input is enabled for this user/story
+  const isReplyInputEnabled = release && user?.user_id !== ownerUser?.id;
+
+  const handleOpenReportSheet = useCallback(() => {
+    setStoryMenu(false)
+    reportRef.current?.present();
+  }, []);
+
+  const handleCloseReportSheet = useCallback(() => {
+    if (reportRef?.current) {
+      reportRef.current.dismiss();
+    }
+  }, []);
+
+  const removeStory = (indexToRemove: number) => {
+    setStories(prev => {
+      const newContent = prev?.content?.filter((_, i) => i !== indexToRemove) || [];
+      // Adjust activeIndex
+      let newActiveIndex = currentStoryIndex;
+      if (indexToRemove < currentStoryIndex) {
+        newActiveIndex = currentStoryIndex - 1; // shift left
+      } else if (indexToRemove === currentStoryIndex) {
+        newActiveIndex = Math.min(currentStoryIndex, newContent.length - 1); // next story
+      }
+      setCurrentStoryIndex(newActiveIndex);
+      return { ...prev, content: newContent };
+    });
+  };
+
+  const handleToggleNotification = useCallback(async () => {
+    console.log("Toggling notification. Currently:", isNotificationOn);
+    try {
+      const authorId =
+        user?.profile_data?.user_id?.toString() || user?.user_id?.toString();
+      const currentlyOn = isNotificationOn;
+      console.log("AuthorId______", authorId, currentlyOn)
+      if (currentlyOn) {
+        await turnOffStoryNotifications.mutateAsync(authorId);
+        setIsNotificationOn(false)
+      } else {
+        await turnOnStoryNotifications.mutateAsync(authorId);
+        setIsNotificationOn(true)
+      }
+
+      show({
+        message: currentlyOn ? 'Notifications turned off' : 'Notifications turned on',
+        type: 'success',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+    } catch (error) {
+      console.log('Error toggling notifications:', error);
+      show({
+        message: 'Failed to toggle notifications',
+        type: 'error',
+        autoHide: true,
+        position: 'center',
+        textWeight: 'bold',
+        textColor: 'white'
+      });
+    } finally {
+      setStoryMenu(false)
+    }
+  }, [user?.profile_data?.user_id, user?.user_id, isNotificationOn, show, turnOffStoryNotifications, turnOnStoryNotifications]);
+
+  const handleSave = useCallback(async () => {
+    try {
+      if (!activeStory?.content) return;
+      // Call API to save story
+      await saveStoryToDevice({
+        story_id: activeStory?.content.story_id as string,
+        save_to_device: true,
+      });
+      // UI updates
+      setShowStoryMenu(false);
+      setShowSaveConfirmation(true);
+      setTimeout(() => {
+        setShowSaveConfirmation(false);
+      }, 2000); // Hide confirmation after 2 seconds
+      showSuccessToast('Story saved to device successfully');
+    } catch (error) {
+      showErrorToast('Error saving story to device:');
+    }
+  }, [activeStory]);
+
+  async function preloadVideo(sourceUrl: string | undefined) {
+    if (!sourceUrl) return;
+    try {
+      if (preloadedVideoMap.current[sourceUrl]) return;
+      if (isPreloadingVideoRef.current[sourceUrl]) return;
+      isPreloadingVideoRef.current[sourceUrl] = true;
+
+      // If already a local/file path, just register
+      if (sourceUrl.startsWith('file://') || sourceUrl.startsWith('/')) {
+        preloadedVideoMap.current[sourceUrl] = sourceUrl;
+        isPreloadingVideoRef.current[sourceUrl] = false;
+        return;
+      }
+
+      const filename = `${Date.now()}_${(sourceUrl.split('/').pop() || 'video')}`;
+      const dest = `${RNFS.TemporaryDirectoryPath}/${filename}`;
+
+      // avoid re-downloading if exists
+      const exists = await RNFS.exists(dest);
+      if (!exists) {
+        await RNFS.downloadFile({ fromUrl: sourceUrl, toFile: dest }).promise;
+      }
+      preloadedVideoMap.current[sourceUrl] = dest;
+    } catch (err) {
+      console.log('preloadVideo error', err);
+    } finally {
+      isPreloadingVideoRef.current[sourceUrl] = false;
+    }
+  }
+
+  const handleHideAuthorStory = useCallback(async () => {
+    try {
+      if (!activeStory?.content) return;
+      // Call API to save story
+      await hideStory(activeStory?.content.id);
+      // UI updates
+      setShowStoryMenu(false);
+      setIsVisibleHideAuthor(false)
+      show({
+        message: "Author's Story hidden successfully",
+        type: "success",
+        autoHide: true,
+        position: "center",
+        textWeight: "bold",
+        textColor: "white"
+      });
+    } catch (error) {
+      if ((error as any)?.response?.status === 400) {
+        show({
+          message: 'Author already hidden',
+          type: 'error',
+          autoHide: true,
+          position: 'center',
+          textWeight: 'bold',
+          textColor: 'white'
+        });
+      }
+    }
+  }, [activeStory?.content, show]);
+
+  const handleUnfollow = () => {
+    const userId = user?.user_id;
+    if (!userId) return;
+
+    unfollow(userId, {
+      onSuccess: (res) => {
+        console.log("Unfollow response", res);
+        setIsSheetOpen(false);
+        setStoryMenu(false);
+
+        show({
+          message: "User unfollowed successfully",
+          type: "success",
+          autoHide: true,
+          position: "center",
+          textWeight: "bold",
+          textColor: "white"
+        });
+      },
+      onError: () => {
+        setIsSheetOpen(false);
+        setStoryMenu(false);
+
+        show({
+          message: "Already unfollowed or something went wrong",
+          type: "error",
+          autoHide: true,
+          position: "center",
+          textWeight: "bold",
+          textColor: "white"
+        });
+      }
+    });
+  };
+
+  const handleNotInterested = () => {
+    const storyId = activeStory.content.story_id;
+    if (!storyId) return;
+    notInterested(storyId, {
+      onSuccess: (res) => {
+        console.log("response marked", res)
+        setIsSheetOpen(false)
+        setStoryMenu(false)
+        show({
+          message: "Story marked as not interested",
+          type: "success",
+          autoHide: true,
+          position: "center",
+          textWeight: "bold",
+          textColor: "white"
+        });
+      },
+      onError: () => {
+        setIsSheetOpen(false)
+        setStoryMenu(false)
+        show({
+          message: 'Story already marked as not interested',
+          type: 'error',
+          autoHide: true,
+          position: 'center',
+          textWeight: 'bold',
+          textColor: 'white'
+        })
+      }
+    });
+  };
+
+
+  console.log('storyId=========>', stories?.content)
+
+  const handleShareStory = async () => {
+    setShareOpen(true)
+    shareRef.current?.present();
+    setIsSheetOpen(true)
+  }
+
+
+  const handleDone = useCallback(() => {
+    if (!stories?.content || stories.content.length === 0) {
+      console.warn('No stories found');
+      return;
+    }
+
+    const mediaItems = stories.content.map((story, index) => {
+      const originalUri = story.content.uri || story.content.videoUrl || story.content.path || '';
+      const uri = originalUri && originalUri !== ''
+        ? originalUri.startsWith('/')
+          ? originalUri.startsWith('file://')
+            ? originalUri
+            : `file://${originalUri}`
+          : originalUri
+        : '';
+
+      return {
+        id: story.content.id?.toString() || `story-${index}`,
+        uri: uri,
+        mediaType: story.content.type?.includes('video') ? 'video' : 'photo',
+        width: story.content.width || 0,
+        height: story.content.height || 0,
+        fileName: story.content.fileName || '',
+        fileSize: story.content.fileSize || 0,
+        duration: story.content.duration || 0,
+        type: story.content.type || 'image/jpeg',
+      };
+    });
+
+    // Set states
+    setGallerySelectedItems(mediaItems); // ✅ ALL items
+
+    // Start from CURRENT active story index
+    setCurrentMediaIndex(currentStoryIndex);
+    setSelectedMediaItem(mediaItems[currentStoryIndex]);
+
+    setIsMediaEditorVisible(true);
+
+    // Story ID set karein (current story ki)
+    if (activeStory?.content?.id) {
+      setStoryId(activeStory.content.id);
+    }
+  }, [stories, activeStory, currentStoryIndex]);
+
+  const handleResetStory = useCallback(() => {
+    if (!originalStoriesRef.current) {
+      console.warn('No original state saved to reset');
+      return;
+    }
+
+    if (!stories?.content) {
+      console.warn('Cannot reset: stories.content is not available');
+      return;
+    }
+
+    // Restore the original story for the current index
+    const originalStory = originalStoriesRef.current.content[currentStoryIndex];
+
+    if (!originalStory) {
+      console.warn('No original story found at current index');
+      return;
+    }
+
+    // Create updated content with the original story restored
+    const updatedContent = stories.content.map((story, index) => {
+      if (index === currentStoryIndex) {
+        // Restore the original story (deep copy to avoid reference issues)
+        try {
+          return JSON.parse(JSON.stringify(originalStory));
+        } catch (error) {
+          console.error('Error parsing original story:', error);
+          return story;
+        }
+      }
+      return story;
+    });
+
+    // Restore the stories with original data
+    const resetStories = {
+      ...stories,
+      content: updatedContent,
+      story_music: originalStoriesRef.current.story_music,
+      location: originalStoriesRef.current.location,
+    };
+
+    setStories(resetStories);
+
+    // Restore original music
+    if (setMusic) {
+      setMusic(originalMusicRef.current ? JSON.parse(JSON.stringify(originalMusicRef.current)) : null);
+    }
+
+    console.log('Story reset to original state successfully');
+
+  }, [stories, currentStoryIndex, setStories, setMusic]);
+
+  const handleNextMedia = useCallback(() => {
+    if (currentMediaIndex < gallerySelectedItems.length - 1) {
+      const nextIndex = currentMediaIndex + 1;
+      setCurrentMediaIndex(nextIndex);
+      setSelectedMediaItem(gallerySelectedItems[nextIndex]);
+    }
+  }, [currentMediaIndex, gallerySelectedItems]);
+
+  const handlePreviousMedia = useCallback(() => {
+    if (currentMediaIndex > 0) {
+      const prevIndex = currentMediaIndex - 1;
+      setCurrentMediaIndex(prevIndex);
+      setSelectedMediaItem(gallerySelectedItems[prevIndex]);
+    }
+  }, [currentMediaIndex, gallerySelectedItems]);
+
+  const handleSaveEditedMedia = useCallback((editedMedia: MediaItem | MediaItem[]) => {
+    const editedItems = Array.isArray(editedMedia) ? editedMedia : [editedMedia];
+
+    setStories((prev: any) => {
+      if (!prev || !prev.content) return prev;
+
+      const updatedContent = [...prev.content];
+
+      // ✅ YEH NEW HAI: Har edited item ko update karta hai
+      editedItems.forEach(editedItem => {
+        const itemIndex = updatedContent.findIndex((story: any) => {
+          return story.content.id?.toString() === editedItem.id ||
+            story.content.uri === editedItem.uri ||
+            story.content.videoUrl === editedItem.uri ||
+            story.content.path === editedItem.uri;
+        });
+
+        if (itemIndex !== -1) {
+          updatedContent[itemIndex] = {
+            ...updatedContent[itemIndex],
+            content: {
+              ...updatedContent[itemIndex].content,
+              uri: editedItem.uri,
+              path: editedItem.uri,
+              width: editedItem.width || updatedContent[itemIndex].content.width,
+              height: editedItem.height || updatedContent[itemIndex].content.height,
+              orientation: (editedItem.height || 0) >= (editedItem.width || 0)
+                ? "portrait"
+                : "landscape",
+              fileName: editedItem.fileName || updatedContent[itemIndex].content.fileName,
+              fileSize: editedItem.fileSize || updatedContent[itemIndex].content.fileSize,
+              type: editedItem.type || updatedContent[itemIndex].content.type,
+            },
+          };
+        }
+      });
+
+      return {
+        ...prev,
+        content: updatedContent,
+      };
+    });
+
+    // Reset states
+    setIsMediaEditorVisible(false);
+    setSelectedMediaItem(null);
+    setCurrentMediaIndex(0);
+    setGallerySelectedItems([]);
+  }, []);
+
+  const handlePrivacyFun = () => {
+    setShowStoryMenu(false);
+    setIsSheetOpen(true)
+    PrivacyModalRef.current?.present()
+  }
+
+  const handleNavigation = () => {
+    navigation.navigate('MyPublishStory', {
+      screen: 'StorySetting'
+    });
+    // navigation.navigate('StoryStats')
+    setShowStoryMenu(false);
+  }
+
+  const startAnimation = useCallback(
+    (duration: number) => {
+      remainingTime.current = duration;
+      Animated.timing(progressAnim, {
+        toValue: 1,
+        duration,
+        easing: Easing.linear,
+        useNativeDriver: false
+      }).start(({ finished }) => {
+        if (finished) {
+          const totalStories = stories?.content?.length ?? 0;
+          // Get current index at callback time to avoid stale closure
+          const idx = currentStoryIndex;
+
+          console.log(`📌 Animation finished: idx=${idx}, total=${totalStories}`);
+
+          if (idx < totalStories - 1) {
+            stopMusic();
+            const nextIndex = idx + 1;
+            setCurrentStoryIndex(nextIndex);
+            progressAnim.setValue(0);
+            setVideoDuration(null);
+          } else {
+            // Reached last story in this batch
+            stopMusic();
+            progressAnim.setValue(1);
+            console.log(`📌 Last story reached (idx=${idx}), calling onStoryEnd`);
+            // Notify parent about story end (parent decides if this is truly the end)
+            onStoryEnd?.(idx);
+            // Don't call customTapRight here - let the parent handle navigation
+          }
+        }
+      });
+    },
+    [progressAnim, stories?.content?.length, currentStoryIndex, setCurrentStoryIndex, setVideoDuration, onStoryEnd]
+  );
+
+  async function getPathFromUri(uri: string) {
+    if (uri.startsWith('content://')) {
+      const destPath = `${RNFS.TemporaryDirectoryPath
+        }/${new Date().getTime()}.mp3`;
+      await RNFS.copyFile(uri, destPath);
+      return destPath;
+    }
+    return uri;
+  }
+
+  function handleEmojiPicker() {
+    setIsEmojiPickerShowing(!isEmojiPickerShowing);
+
+    if (isEmojiPickerShowing) {
+      commentRef?.current?.focus();
+    } else {
+      Keyboard.dismiss();
+    }
+  }
+
+  useTrackPlayerEvents([Event.PlaybackQueueEnded], async event => {
+    if (
+      event.type === Event.PlaybackQueueEnded &&
+      (reelPreviewMusic || music?.uri)
+    ) {
+      await TrackPlayer.seekTo(0);
+      await TrackPlayer.play();
+    }
+  });
+
+  const playMusic = useCallback(
+    async (story: any, customMusicUrl?: string) => {
+      const url = customMusicUrl || music?.uri || (story?.music && story.music[0]?.music_url);
+      if (!url) return;
+      // Resolve content URIs (copy to temp) and avoid reloading same url
+      if (lastMusicUrlRef.current === url) return;
+      lastMusicUrlRef.current = url;
+      try {
+        const resolved = preloadedResolvedMap.current[url] || (await getPathFromUri(url));
+        preloadedResolvedMap.current[url] = resolved;
+        await TrackPlayer.reset();
+        await TrackPlayer.add({
+          id: resolved,
+          url: resolved,
+          title: 'Story Music',
+          artist: ''
+        });
+        // Play immediately to sync with story
+        await TrackPlayer.play();
+        // update debug info
+        if (__DEV__) {
+          const q = await TrackPlayer.getQueue();
+          const playback = await TrackPlayer.getPlaybackState();
+          const s = playback.state;
+          setDebugInfo({ current: resolved, queue: q, state: s });
+        }
+      } catch (error) {
+        console.log('Error preloading/playing music:', error);
+      }
+    },
+    [music]
+  );
+
+  // Preload next story music without interrupting current playback
+  const preloadNextMusic = useCallback(async (nextStory: any) => {
+    try {
+      if (!nextStory) return;
+      const nextUrl = nextStory?.music?.[0]?.music_url || null;
+      if (!nextUrl) return;
+
+      const resolved = await getPathFromUri(nextUrl);
+
+      if (preloadedUrlsRef.current[resolved]) return; // already preloaded
+
+      // store resolved path for later use but DO NOT add to TrackPlayer queue
+      preloadedResolvedMap.current[nextUrl] = resolved;
+      preloadedUrlsRef.current[resolved] = true;
+
+      if (__DEV__) {
+        setDebugInfo(prev => ({ ...prev, queue: prev.queue ?? [], state: prev.state ?? null }));
+      }
+    } catch (err) {
+      console.log('Error preloading next music:', err);
+    }
+  }, []);
+  const handleStatusNavigation = () => {
+    navigation.navigate('MyPublishStory', {
+      screen: 'StatusStory',
+      params: {
+        storyId: activeStory.content.story_id,
+        imageUrl: activeStory.content.path,
+      },
+    });
+  }
+  async function stopMusic() {
+    try {
+      await TrackPlayer.reset();
+    } catch (e) {
+      // fallback to stop
+      try {
+        await TrackPlayer.stop();
+      } catch (err) {
+        // ignore
+      }
+    }
+    lastMusicUrlRef.current = null;
+  }
+
+  function syncMusicWithVideo(isPlaying: boolean) {
+    if (isPlaying) {
+      TrackPlayer.play();
+    } else {
+      TrackPlayer.pause();
+    }
+  }
+
+  function handlePressIn() {
+    longPressTimer.current = setTimeout(() => {
+      setIsPaused(true);
+      setIsLongPress(true);
+      progressAnim.stopAnimation();
+      syncMusicWithVideo(false);
+    }, 200);
+  }
+
+  function handlePressOut() {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current);
+
+    if (isLongPress) {
+      setIsPaused(false);
+      setIsLongPress(false);
+      startAnimation(remainingTime.current);
+      syncMusicWithVideo(true);
+    }
+  }
+
+  function playVideoAndMusic() {
+    setIsPaused(false);
+    TrackPlayer.play();
+  }
+
+  async function handleTapLeft() {
+    if (!isLongPress) {
+      if (currentStoryIndex > 0) {
+        setCurrentStoryIndex(prevIndex => prevIndex - 1);
+        progressAnim.setValue(0);
+        setVideoDuration(null);
+      } else {
+        progressAnim.setValue(0);
+        startAnimation(videoDuration ? videoDuration * 1000 : MAX_PREVIEW_TIME);
+        // let the manageMusic effect handle playback based on the active story
+        customTapLeft && customTapLeft(user?.user_id as string);
+      }
+      videoPlayerRef.current?.seek(0);
+    }
+  }
+
+  async function handleTapRight() {
+    if (!isLongPress) {
+      if (stories?.content && currentStoryIndex < stories.content.length - 1) {
+        setCurrentStoryIndex(prevIndex => prevIndex + 1);
+        progressAnim.setValue(0);
+        setVideoDuration(null);
+        // play will be managed by the manageMusic effect
+      } else {
+        progressAnim.setValue(1);
+        console.log('📌 handleTapRight: Last story reached, calling onStoryEnd');
+        onStoryEnd?.(currentStoryIndex);
+      }
+    }
+  }
+  const editButtons = [
+    {
+      icon: <PalleteIcon />,
+      onPress: () => {
+        handleDone()
+      }
+    },
+    {
+      icon: <MusicIcon />,
+      onPress: () => {
+        console.log('Music button pressed');
+        setIsSheetOpen(true);
+        StoryMusicModalRef.current?.present();
+      }
+    },
+    {
+      icon: <TextIcon />,
+      onPress: () => {
+        handleDone()
+      }
+    },
+    {
+      icon: <StickerSimileIcon />,
+      onPress: () => {
+        handleDone()
+      }
+    },
+    {
+      icon: <HistoryIconn />,
+      onPress: () => {
+        handleResetStory()
+      }
+    }
+  ];
+
+  function renderStoryContent() {
+    if (!activeStory || !activeStory.content) return null;
+
+    // Better video detection
+    const hasVideoExtension =
+      activeStory.content.uri?.toLowerCase().endsWith('.mp4') ||
+      activeStory.content.uri?.toLowerCase().endsWith('.mov') ||
+      activeStory.content.uri?.toLowerCase().endsWith('.avi') ||
+      activeStory.content.uri?.toLowerCase().endsWith('.m4v') ||
+      activeStory.content.videoUrl?.toLowerCase().endsWith('.mp4') ||
+      activeStory.content.videoUrl?.toLowerCase().endsWith('.mov') ||
+      activeStory.content.videoUrl?.toLowerCase().endsWith('.avi') ||
+      activeStory.content.videoUrl?.toLowerCase().endsWith('.m4v');
+
+  const hasVideoType =
+    activeStory.content.type?.toLowerCase().startsWith('video/') ||
+    activeStory.content.type?.toLowerCase() === 'video';
+
+    const isNotRawPhoto = activeStory.content.isRawPhoto === false;
+    
+    // Additional check: if URI ends with image extension, it's definitely not a video
+    const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp'];
+    const uriWithoutParams = activeStory.content.uri?.split('?')[0].split('#')[0] || '';
+    const hasImageExtension = imageExtensions.some(ext => uriWithoutParams.toLowerCase().endsWith(ext));
+    
+    const isStoryVideo = (hasVideoExtension && !hasImageExtension) || 
+                        (hasVideoType && !hasImageExtension) || 
+                        (isNotRawPhoto && !hasImageExtension);
+
+    console.log('🎬 STORY CONTENT DEBUG:', {
+      hasUri: !!activeStory.content.uri,
+      hasVideoUrl: !!activeStory.content.videoUrl,
+      hasPath: !!activeStory.content.path,
+      uri: activeStory.content.uri,
+      videoUrl: activeStory.content.videoUrl,
+      path: activeStory.content.path,
+      type: activeStory.content.type,
+      isRawPhoto: activeStory.content.isRawPhoto
+    });
+
+    // iOS-specific URI handling
+    let uri = activeStory.content.uri || activeStory.content.videoUrl || activeStory.content.path || '';
+
+    // For local videos on iOS simulator, they often fail to play
+    // Check if it's a local file (not http/https)
+    const isLocalFile = uri && !uri.startsWith('http');
+
+    if (uri && uri !== '') {
+      if (IS_IOS && isStoryVideo) {
+        // iOS: Prefer videoUrl (CloudFront) over local file
+        if (activeStory.content.videoUrl && activeStory.content.videoUrl.startsWith('http')) {
+          uri = activeStory.content.videoUrl;
+          console.log('📹 Using CloudFront URL instead of local file:', uri);
+        } else if (uri.startsWith('ph://')) {
+          // Keep ph:// URI as-is - iOS can handle it directly
+          uri = uri;
+          console.log('📹 Using ph:// asset URI directly');
+        } else if (uri.startsWith('/')) {
+          // For local file paths, keep without file:// prefix
+          uri = uri;
+          console.log('📹 Using direct file path for iOS');
+        } else if (uri.startsWith('http')) {
+          // Already a CloudFront/HTTP URL
+          console.log('📹 Using HTTP URL directly:', uri);
+        }
+      } else if (!IS_IOS) {
+        // Android: Standard handling
+        uri = uri.startsWith('/')
+          ? (uri.startsWith('file://') ? uri : `file://${uri}`)
+          : uri;
+      }
+    }
+
+    // Don't use preloadedVideoMap for local files - it can cause issues
+    const resolvedUri = uri;
+
+    console.log('🎬 Video URI Processing:', {
+      original: activeStory.content.uri,
+      processed: uri,
+      resolved: resolvedUri,
+      hasFilePrefix: resolvedUri?.startsWith('file://'),
+      hasPhPrefix: resolvedUri?.startsWith('ph://'),
+      isLocal: resolvedUri?.includes('/tmp/'),
+      isHttp: resolvedUri?.startsWith('http')
+    });
+
+    if (isStoryVideo && !uri) {
+      return <Text className="text-white text-center">No video</Text>;
+    }
+
+    console.log('🎬 Video Render:', {
+      isVideo: isStoryVideo,
+      uri: resolvedUri,
+      platform: Platform.OS,
+      type: activeStory.content.type,
+      isRawPhoto: activeStory.content.isRawPhoto
+    });
+
+    return (
+      <View className="w-full h-[90%] rounded-20 overflow-hidden" style={{ backgroundColor: '#000' }}>
+        {isStoryVideo ? (
+          <View style={{ width: '100%', height: '100%', backgroundColor: '#000' }}>
+            <Video
+              key={`video-${currentStoryIndex}-${resolvedUri}`}
+              ref={videoPlayerRef}
+              source={{ uri: resolvedUri }}
+              style={{
+                width: '100%',
+                height: '100%',
+                backgroundColor: '#000'
+              }}
+              resizeMode="cover"
+              repeat={false}
+              paused={isPaused}
+              volume={music ? 0 : isMuted ? 0 : 1}
+              ignoreSilentSwitch="ignore"
+              playInBackground={false}
+              playWhenInactive={false}
+              onLoad={(data) => {
+                console.log('✅ Video loaded successfully! Duration:', data.duration);
+                console.log('✅ Video metadata:', JSON.stringify(data, null, 2));
+                setVideoDuration(data.duration);
+                setIsPaused(false);
+              }}
+              onLoadStart={() => {
+                console.log('📥 Video load started for URI:', resolvedUri);
+              }}
+              onProgress={(data) => {
+                if (data.currentTime < 1) {
+                  console.log('📹 Video progress:', data.currentTime);
+                }
+                syncMusicWithVideo(!isPaused);
+              }}
+              onReadyForDisplay={() => {
+                console.log('✅ Video ready for display!');
+                setIsPaused(false);
+              }}
+              onError={(error) => {
+                console.error("❌ VIDEO ERROR:", JSON.stringify(error, null, 2));
+                console.error("❌ Failed URI:", resolvedUri);
+                console.error("❌ Original URI:", activeStory.content.uri);
+                console.error("❌ Error details:", error);
+                console.error("❌ Is CloudFront URL:", resolvedUri?.includes('cloudfront'));
+                console.error("❌ Is Simulator:", Platform.OS === 'ios' && !Platform.isPad);
+              }}
+            />
+          </View>
+        ) : (
+          <FastImage
+            source={{ uri }}
+            className="w-full h-full object-cover rounded-20"
+          />
+        )}
+
+        {/* Bottom edit buttons */}
+        {!release && (
+          <View className="absolute left-0 bottom-0 w-full h-[100px] flex-row items-center justify-center">
+            {editButtons.map((btn, idx) => (
+              <TouchableOpacity
+                key={idx}
+                className="w-13 h-13 rounded-28 bg-[#00000066] justify-center items-center mx-2"
+                onPress={btn.onPress}
+              >
+                {btn.icon}
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        <MusicButtons
+          music={music}
+          onReplace={() => {
+            StoryMusicModalRef.current?.present();
+          }}
+          onDelete={() => {
+            // Show the delete modal instead of directly deleting
+            setShowDeleteModal(true);
+          }}
+          position={{ left: 0, bottom: 164 }}
+        />
+
+        {showDeleteModal && (
+          <DeleteStoryModal
+            onCancel={() => setShowDeleteModal(false)}
+            message={`Do you want to delete\nthis music?`}
+            onDelete={() => {
+              // Perform the actual delete operation
+              setMusic(null);
+              console.log('music', music);
+              // Close the modal
+              setShowDeleteModal(false);
+            }}
+          />
+        )}
+      </View>
+    );
+  }
+  function handleRemoveStory(uri: string) {
+    setStories((prev: StoriesData | undefined) => {
+      if (prev) {
+        const updatedStories = prev.content.filter(
+          (story: StoriesContentData) => story.content.uri !== uri
+        );
+        return {
+          ...prev,
+          content: updatedStories,
+          id: prev.id || generateUniqueId()
+        } as StoriesData;
+      } else {
+        return {
+          content: [],
+          id: generateUniqueId(),
+          date: new Date(),
+          file: null
+        } as StoriesData;
+      }
+    });
+  }
+
+  const renderItem = useCallback((item: StoriesContentData, index: number) => {
+    if (!item || !item.content || !item.content.uri) return null;
+
+    const pan = new Animated.ValueXY();
+
+    const panResponder = PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gestureState) =>
+        Math.abs(gestureState.dy) > 5,
+      onPanResponderMove: (_, gesture) => {
+        if (gesture.dy < 0) {
+          Animated.event([null, { dy: pan.y }], { useNativeDriver: false })(
+            _,
+            gesture
+          );
+        }
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (gesture.dy < -50) {
+          handleRemoveStory(item.content.uri);
+        } else {
+          Animated.spring(pan, {
+            toValue: { x: 0, y: 0 },
+            useNativeDriver: false
+          }).start();
+        }
+      }
+    });
+
+    // Check if it's a video
+    const hasVideoExtension =
+      item.content.uri?.toLowerCase().endsWith('.mp4') ||
+      item.content.uri?.toLowerCase().endsWith('.mov') ||
+      item.content.uri?.toLowerCase().endsWith('.avi') ||
+      item.content.uri?.toLowerCase().endsWith('.m4v') ||
+      item.content.videoUrl?.toLowerCase().endsWith('.mp4') ||
+      item.content.videoUrl?.toLowerCase().endsWith('.mov') ||
+      item.content.videoUrl?.toLowerCase().endsWith('.avi') ||
+      item.content.videoUrl?.toLowerCase().endsWith('.m4v');
+
+    const hasVideoType =
+      item.content.type?.toLowerCase().startsWith('video/') ||
+      item.content.type?.toLowerCase() === 'video';
+
+    const isNotRawPhoto = item.content.isRawPhoto === false;
+    const isVideo = hasVideoExtension || hasVideoType || isNotRawPhoto;
+
+    let uri = item.content.uri || item.content.videoUrl || item.content.path || '';
+
+    // Handle file paths
+    if (uri && uri !== '') {
+      uri = uri.startsWith('/')
+        ? (uri.startsWith('file://') ? uri : `file://${uri}`)
+        : uri;
+    }
+
+    const handleThumbnailPress = () => {
+      // Switch to the selected story and mark this thumbnail as selected
+      setCurrentStoryIndex(index);
+      setSelectedThumbnailIndex(index);
+      progressAnim.setValue(0);
+      setVideoDuration(null);
+    };
+
+    const isCurrentStory = currentStoryIndex === index;
+
+    return (
+      <Animated.View
+        key={item.content.uri}
+        style={{ transform: [{ translateY: pan.y }] }}
+        {...panResponder.panHandlers}
+        className={`w-[30px] h-[44px] mr-4 rounded-xl overflow-hidden bg-black ${isCurrentStory ? 'border-2 border-white' : ''}`}>
+        <TouchableOpacity className='w-full h-full' onPress={handleThumbnailPress}>
+          {isVideo ? (
+            <Video
+              source={{ uri }}
+              style={{ width: '100%', height: '100%' }}
+              resizeMode="cover"
+              paused={true}
+              muted={true}
+            />
+          ) : (
+            <FastImage
+              className='w-full h-full'
+              source={{
+                uri,
+                priority: FastImage.priority.normal
+              }}
+              resizeMode={FastImage.resizeMode.cover}
+            />
+          )}
+
+        </TouchableOpacity>
+      </Animated.View>
+    );
+  }, [currentStoryIndex, selectedThumbnailIndex, progressAnim, setCurrentStoryIndex, setVideoDuration, setSelectedThumbnailIndex]);
+
+
+  function togglePause() {
+    if (!isPaused) {
+      longPressTimer.current = setTimeout(() => {
+        setIsPaused(true);
+        setIsLongPress(true);
+        progressAnim.stopAnimation();
+        syncMusicWithVideo(false);
+      }, 200);
+    } else {
+      if (longPressTimer.current) clearTimeout(longPressTimer.current);
+
+      if (isLongPress) {
+        setIsPaused(false);
+        setIsLongPress(false);
+        startAnimation(remainingTime.current);
+        syncMusicWithVideo(true);
+      }
+    }
+  }
+
+  const storyBtns: MenuSheetButtonProps[] =
+    user?.user_id == ownerUser?.id
+      ? [
+        {
+          icon: <TrashIcon color='#717171' />,
+          text: 'Delete',
+          onPress: () => {
+            setIsVisibleNotice(true);
+            setTypeNotice('delete');
+          }
+        }
+      ]
+      : [
+        {
+          icon: <FlagIcon />,
+          text: 'Report',
+          onPress: () => handleOpenReportSheet()
+        },
+        {
+          icon: <OffEyeIcon color='#717171' />,
+          text: 'Hide',
+          onPress: () => {
+            setIsVisibleNotice(true);
+            setTypeNotice('hide');
+          }
+        }
+      ];
+
+  async function handlePressPublish() {
+    await stopMusic();
+
+    // Handle reel case first (if reel prop is present, always use it)
+    if (reel) {
+      setIsLoading(true);
+      setUploadProgress(0);
+      setUploadMessage('Publishing reel to story...');
+      
+      // Simulate progress for better UX
+      const progressInterval = setInterval(() => {
+        setUploadProgress(prev => {
+          if (prev >= 90) {
+            clearInterval(progressInterval);
+            return 90; // Keep at 90% until API call completes
+          }
+          return prev + 10;
+        });
+      }, 200);
+
+      try {
+        const res = await fetchShareReelLinkToStory({
+          reel_id: reel.reel_id,
+          x_coordinate:
+            Number(stories?.content?.[0]?.text?.[0]?.x) ||
+            Number(reel?.reel_images?.[0]?.texts?.[0]?.x_align) || 0,
+          y_coordinate:
+            Number(stories?.content?.[0]?.text?.[0]?.y) ||
+            Number(reel?.reel_images?.[0]?.texts?.[0]?.y_align) || 0,
+          additional_text:
+            stories?.content?.[0]?.text?.[0]?.text ||
+            reel?.reel_images?.[0]?.texts?.[0]?.text || ''
+        });
+        
+        clearInterval(progressInterval);
+        setUploadProgress(100);
+        setUploadMessage('Story published successfully!');
+        
+        if (res && res.data) {
+          showSuccessToast('Your reel has been added to stories.');
+          // Refresh story feed after successful publish
+          if (refetchStories) {
+            // Add delay to ensure story is created on backend
+            setTimeout(async () => {
+              try {
+                await refetchStories();
+                console.log('Story feed refreshed after reel publish');
+              } catch (refetchError) {
+                console.error('Error refreshing story feed:', refetchError);
+              }
+            }, 1500);
+          }
+        }
+      } catch (error: any) {
+        clearInterval(progressInterval);
+        setUploadProgress(0);
+        console.log('error', error?.response?.data);
+        const serverError = error?.response?.data?.error;
+        const userFriendlyMessage =
+          serverError === 'CouldNotShareReelToStory'
+            ? 'Unable to share reel to story. Please try again later.'
+            : 'Failed to share reel to story. Please try again.';
+
+        showErrorToast(userFriendlyMessage);
+      } finally {
+        // Small delay to show 100% completion
+        setTimeout(() => {
+          setIsLoading(false);
+          setUploadProgress(0);
+          navigation.navigate('BottomTabs', {
+            screen: 'HomeStack',
+            params: {
+              screen: 'Home'
+            }
+          });
+        }, 500);
+      }
+      return;
+    }
+
+    // Handle normal story creation
+    if (createStory && !stories?.is_reel) {
+      createStory();
+    } else if (stories?.is_reel) {
+      setIsLoading(true);
+      try {
+        const res = await fetchShareReelLinkToStory({
+          reel_id: stories.id,
+          x_coordinate:
+            Number(stories?.content?.[0]?.text?.[0]?.x) || 0,
+          y_coordinate:
+            Number(stories?.content?.[0]?.text?.[0]?.y) || 0,
+          additional_text:
+            stories?.content?.[0]?.text?.[0]?.text || ''
+        });
+
+        if (res && res.data) {
+          showSuccessToast('Your reel has been added to stories.');
+        }
+      } catch (error: any) {
+        console.log('error', error?.response?.data);
+        const serverError = error?.response?.data?.error;
+        const userFriendlyMessage =
+          serverError === 'CouldNotShareReelToStory'
+            ? 'Unable to share reel to story. Please try again later.'
+            : 'Failed to share reel to story. Please try again.';
+
+        console.log('Server error:', serverError);
+        showErrorToast(userFriendlyMessage);
+        setIsLoading(false);
+      } finally {
+        setIsLoading(false);
+        navigation.navigate('BottomTabs', {
+          screen: 'HomeStack',
+          params: {
+            screen: 'Home'
+          }
+        });
+      }
+      return;
+    }
+  }
+
+  async function handleDeleteStory() {
+    try {
+      if (activeStory?.content) {
+        await deleteStory(activeStory?.content?.story_id as string);
+        setDeleteStoryView(false)
+        setIsVisibleNotice(false);
+        setTypeNotice(null);
+        showSuccessToast('Story successfully deleted');
+        handleClose();
+      }
+    } catch (e) {
+      console.error('Error delete story: ' + JSON.stringify(e, null, 2));
+    }
+  }
+
+  async function handleHideStory() {
+    try {
+      if (activeStory?.content?.id) {
+        await hideStory(activeStory?.content?.id);
+        setIsVisibleNotice(false);
+        showUndoToast({
+          text2: 'Cancel hide story',
+          onPress: () => handleUnHideStory(activeStory?.content?.id),
+          visibilityTime: 5000
+        });
+        handleCloseMenuSheet();
+
+        await stopMusic();
+        if (stories?.content && currentStoryIndex < stories.content.length - 1) {
+          setCurrentStoryIndex(prevIndex => prevIndex + 1);
+          progressAnim.setValue(0);
+          setVideoDuration(null);
+          // let the manageMusic effect pick up the new index and start/stop music as needed
+        } else {
+          progressAnim.setValue(1);
+          console.log('📌 Delete handler: Last story reached, calling onStoryEnd');
+          onStoryEnd?.(currentStoryIndex);
+        }
+      }
+    } catch (e) {
+      console.error('Error delete story: ' + JSON.stringify(e, null, 2));
+    }
+  }
+
+  async function handleUnHideStory(id: number) {
+    try {
+      if (activeStory?.content?.id) {
+        await unhideStory(activeStory?.content?.id);
+        setIsVisibleNotice(false);
+        showSuccessToast(`Story successfully opened`);
+      }
+    } catch (e) {
+      console.error('Error delete story: ' + JSON.stringify(e, null, 2));
+    }
+  }
+
+  const handleMenuPress = useCallback(() => {
+    // menuSheetRef.current?.present();
+    setIsSheetOpen(prev => {
+      const newState = !prev;
+      setShowStoryMenu(newState);
+      return newState;
+    });
+  }, []);
+
+  function getTimeAgo(timestamp: any) {
+    if (!timestamp) return '0min ago';
+
+    const now = new Date();
+    const created = new Date(timestamp);
+
+    const diffMs = now - created; // difference in milliseconds
+    const diffHrs = Math.floor(diffMs / (1000 * 60 * 60)); // hours
+    const diffMins = Math.floor(diffMs / (1000 * 60)); // minutes
+
+    if (diffHrs > 0) {
+      return `${diffHrs} hr ago`;
+    } else {
+      return `${diffMins} min ago`;
+    }
+  }
+
+  const handleotherUserMenu = useCallback(() => {
+    // menuSheetRef.current?.present();
+    setIsSheetOpen(prev => {
+      const newState = !prev;
+      setStoryMenu(newState);
+      return newState;
+    });
+    if (Keyboard.isVisible()) {
+      Keyboard.dismiss();
+    }
+  }, []);
+
+  const handleCloseMenuSheet = useCallback(() => {
+    if (menuSheetRef?.current) {
+      menuSheetRef.current.dismiss();
+    }
+  }, []);
+
+  function handleKeyboardClose() {
+    if (Keyboard.isVisible()) {
+      Keyboard.dismiss();
+    }
+    setIsKeyboardVisible(false);
+    handlePressOut();
+  }
+
+  function handleChangeText(value: string) {
+    setTextComment(value);
+  }
+
+  const handleCreateComment = useCallback(async () => {
+    try {
+      if (textComment) {
+        const data: {
+          story_id: number;
+          content: string;
+          image_id?: number;
+        } = {
+          story_id: parseFloat(activeStory?.content?.id as unknown as string),
+          content: textComment,
+        };
+        await createStoryComment(data);
+        showSuccessToast(`You've successfully left a comment on the story`);
+        setTextComment('');
+        handleKeyboardClose();
+      }
+    } catch (e) {
+      console.error('Error create comment: ' + e);
+      setTextComment('');
+      handleKeyboardClose();
+    }
+  }, [activeStory, textComment]);
+
+  async function handleClickReaction(smile: string) {
+    if (activeStory) {
+      try {
+        const storyId = activeStory?.content?.story_id || activeStory?.content?.id;
+
+        if (!storyId) {
+          console.log('Error: No story ID found for reaction');
+          return;
+        }
+
+        const data = {
+          story_id: Number(storyId),
+          reaction: smile
+        };
+
+        console.log('Sending reaction:', data);
+        const response = await reactionStory(data);
+        console.log('Reaction response:', response);
+
+        setIsKeyboardVisible(false);
+        handleKeyboardClose();
+      } catch (e) {
+        console.log('Error reaction story:', e);
+      }
+    }
+  }
+  const handleAddIconInput = (smile: string) => {
+    setIsSmileSelect(false)
+    setTextComment(smile)
+  }
+
+  function toggleCommentStory() {
+    const currentStory = stories.content.find(
+      story => Number(story.content.id) === activeStory?.content.id
+    );
+
+    if (currentStory) {
+      currentStory.totalComments += 1;
+
+      setStories((prevStories: StoriesData) => {
+        const updatedContent = prevStories.content.map(story =>
+          story.content.id === currentStory.content.id ? currentStory : story
+        );
+
+        return {
+          ...prevStories,
+          content: updatedContent,
+          id: prevStories.id,
+          file: prevStories.file,
+          date: prevStories.date,
+          totalLikes: prevStories.totalLikes,
+          totalComments: prevStories.totalComments,
+          isLiked: prevStories.isLiked
+        } as StoriesData;
+      });
+    }
+  }
+  const handleDonateRef = () => {
+    setIsSheetOpen(true);
+    donateSheetRef.current?.present()
+  }
+
+  useEffect(() => {
+    return () => {
+      stopMusic();
+    };
+  }, []);
+
+  useEffect(() => {
+    const keyboardDidShowListener = Keyboard.addListener(
+      'keyboardDidShow',
+      () => {
+        // Don't auto-open emoji/reaction overlay when keyboard appears
+        // Only pause story on keyboard show
+        handlePressIn();
+      }
+    );
+
+    return () => {
+      keyboardDidShowListener.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', nextAppState => {
+      if (nextAppState === 'background' || nextAppState === 'inactive') {
+        TrackPlayer.pause();
+        setIsPaused(true);
+        progressAnim.stopAnimation();
+      }
+    });
+    const backSub = BackHandler.addEventListener('hardwareBackPress', () => {
+      TrackPlayer.pause();
+      setIsPaused(true);
+      progressAnim.stopAnimation();
+
+      return false;
+    });
+    return () => {
+      subscription.remove();
+      backSub.remove();
+    };
+  }, []);
+
+  async function handleSendReport(reason: string) {
+    if (reason && activeStory?.content?.id) {
+      try {
+        const data = {
+          content_type: 'STORY',
+          content_id: activeStory?.content?.id,
+          report: reason
+        };
+        await reportStory(data);
+        showSuccessToast('Report successfully sent');
+        handleCloseMenuSheet();
+        handleCloseReportSheet();
+      } catch (e) {
+        console.log('Error send report: ' + e);
+      }
+    }
+  }
+
+  const capitalizeFirstLetter = (str: string) => {
+    // Check if str is falsy (null, undefined, '', etc.) or not a string
+    if (!str || typeof str !== 'string' || str.trim() === '') {
+      return 'Everyone';
+    }
+
+    // Now it's safe to call trim() and other string methods
+    return str.trim().charAt(0).toUpperCase() + str.trim().slice(1);
+  }
+
+  useEffect(() => {
+    if (isSheetOpen) {
+      handlePressIn();
+    } else {
+      handlePressOut();
+    }
+  }, [isSheetOpen]);
+
+  useEffect(() => {
+    const onChange = ({ window }) => {
+      setWindowWidth(window.width);
+      setWindowHeight(window.height);
+    };
+
+    const subscription = Dimensions.addEventListener('change', onChange);
+
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    setShowComments(false);
+    const timer = setTimeout(() => {
+      setShowComments(true);
+    }, 25);
+
+    return () => clearTimeout(timer);
+  }, [currentStoryIndex]);
+  useEffect(() => {
+    const playReelMusic = async () => {
+      if (reelPreviewMusic) {
+        await playMusic(null, reelPreviewMusic);
+      }
+    };
+    playReelMusic();
+  }, [reelPreviewMusic, playMusic]);
+
+  const handleViewStory = async (storyId: string) => {
+    try {
+      const res = await trackStoryView(String(storyId));
+    } catch (e) {
+      console.log('Error track story view: ' + e);
+    }
+  };
+
+  useEffect(() => {
+    if (
+      activeStory?.content?.story_id &&
+      user?.user_id !== ownerUser?.user_id
+    ) {
+      handleViewStory(activeStory?.content?.story_id as unknown as string);
+    }
+  }, [activeStory?.content?.story_id, user?.user_id, ownerUser?.user_id]);
+
+  useEffect(() => {
+    const manageMusic = async () => {
+      if (!isActive) {
+        // If this page is not active/visible, ensure no music is playing and don't start animations
+        try {
+          await stopMusic();
+        } catch (e) {
+          /* ignore */
+        }
+        progressAnim.stopAnimation();
+        return;
+      }
+      if (!activeStory) return;
+      // Prefer reelPreviewMusic -> attached music (editor) -> story music
+      const url = reelPreviewMusic || music?.uri || activeStory?.music?.[0]?.music_url;
+      console.log('manageMusic:', { currentIndex: currentStoryIndex, url });
+      if (url) {
+        // Stop any previous music and play the new one
+        try {
+          await stopMusic();
+        } catch (e) {
+          // ignore
+        }
+        await playMusic(activeStory, url);
+        playVideoAndMusic();
+      } else {
+        // No music on this story: ensure player is stopped
+        try {
+          await stopMusic();
+          lastMusicUrlRef.current = null;
+        } catch (e) {
+          // ignore
+        }
+      }
+
+      // Preload next story music if exists
+      try {
+        const nextStory = stories?.content?.[currentStoryIndex + 1];
+        if (nextStory) preloadNextMusic(nextStory);
+        // preload current + next video (if any)
+        const currentVideo = activeStory?.content?.uri || activeStory?.content?.videoUrl;
+        const nextVideo = nextStory?.content?.uri || nextStory?.content?.videoUrl;
+        if (currentVideo) preloadVideo(currentVideo);
+        if (nextVideo) preloadVideo(nextVideo);
+      } catch (err) {
+        // ignore
+      }
+      const isStoryVideo =
+        typeof activeStory.content.uri === 'string' &&
+        (activeStory.content.uri.endsWith('.mp4') ||
+          activeStory.content.uri.endsWith('.mov') ||
+          activeStory.content.uri.endsWith('.avi'));
+      const duration =
+        isStoryVideo && videoDuration ? videoDuration * 1000 : MAX_PREVIEW_TIME;
+      startAnimation(duration);
+    };
+    manageMusic();
+    return () => {
+      stopMusic();
+      progressAnim.stopAnimation();
+    };
+  }, [currentStoryIndex, videoDuration, playMusic, reelPreviewMusic, music, isActive, activeStory, startAnimation, progressAnim, stories?.content, preloadNextMusic]);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      if (!isActive) return;
+      // Start music when screen is focused
+      if (activeStory && (reelPreviewMusic || music?.uri || activeStory?.music?.[0]?.music_url)) {
+        playMusic(activeStory);
+        setIsSheetOpen(false)
+      }
+      // Cleanup: stop music when screen is unfocused
+      return () => {
+        stopMusic();
+        setIsSheetOpen(true)
+      };
+    }, [activeStory, reelPreviewMusic, music])
+  );
+  // Immediate stop when this page becomes inactive to prevent audio leakage
+  useEffect(() => {
+    if (!isActive) {
+      (async () => {
+        try {
+          await stopMusic();
+        } catch (e) {
+          /* ignore */
+        }
+        progressAnim.stopAnimation();
+        setIsPaused(true);
+      })();
+    }
+  }, [isActive]);
+
+  // Immediate safeguard: clear player when active story index changes to avoid
+  // any previously queued audio from auto-playing while the new story is resolving.
+  useEffect(() => {
+    (async () => {
+      try {
+        await TrackPlayer.reset();
+      } catch (e) {
+        try { await TrackPlayer.stop(); } catch (err) { /* ignore */ }
+      }
+      lastMusicUrlRef.current = null;
+      if (__DEV__) {
+        const q = await TrackPlayer.getQueue().catch(() => []);
+        setDebugInfo(prev => ({ ...prev, queue: q, current: undefined }));
+      }
+    })();
+  }, [currentStoryIndex]);
+
+  useEffect(() => {
+    const len = stories?.content?.length ?? 0;
+    if (len === 0) return;
+
+    let newIndex = currentStoryIndex;
+    if (currentStoryIndex > len - 1) {
+      newIndex = len - 1;
+      setCurrentStoryIndex(newIndex);
+    }
+
+    // Call parent callback whenever currentStoryIndex changes
+    onStoryIndexChange?.(newIndex);
+  }, [currentStoryIndex, onStoryIndexChange, stories?.content?.length]);
+
+  function renderTexts(texts: ReelTextsData[]) {
+    if (!texts) return null;
+
+    return texts.map((text, index) => {
+      const panResponder = PanResponder.create({
+        onStartShouldSetPanResponder: () => true
+      });
+      return (
+        <Text
+          key={index}
+          {...panResponder.panHandlers}
+          style={{
+            left: text.x_align ? `${text.x_align}%` : `${text.x}%`,
+            top: text.y_align ? `${text.y_align}%` : `${text.y}%`,
+            color: text.color_hex,
+            backgroundColor: text.background_hex,
+            borderRadius: 8,
+            overflow: 'hidden',
+            fontSize: text.size,
+            fontFamily: text.font_family
+          }}
+          className='font-inter font-medium text-lm-primary absolute z-10  p-2'>
+          {text.text}
+        </Text>
+      );
+    });
+  }
+
+  const getTouchAreaHeight = () => {
+    if (music) {
+      return '40%'; // Reduced when music is present
+    }
+    return '80%'; // Normal when no music
+  };
+  return (
+    <SafeAreaView className='flex-1 bg-black-10' edges={['top', 'bottom']}>
+      {isLoading && reel ? (
+        <UploadProgressModal
+          isVisible={isLoading}
+          progress={uploadProgress}
+          message={uploadMessage}
+        />
+      ) : isLoading ? (
+        <LoadingModal />
+      ) : (
+
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={
+            IS_IOS
+              ? (isReplyInputEnabled ? 88 : 24)
+              : (isReplyInputEnabled ? 32 : 0)
+          }
+          style={{ flex: 1, position: 'relative' }}>
+          <>
+            {reelPreviewImage && !stories?.content &&
+              <View className='w-full h-full' pointerEvents="box-none">
+                {isVideo ? (
+                  <StyledVideo
+                    source={{ uri: reelPreviewImage }}
+                    className='w-full h-full'
+                    resizeMode='cover'
+                    paused={true}
+                    muted={true}
+                    controls={false}
+                    repeat={false}
+                  />
+                ) : (
+                  <Image
+                    source={{ uri: reelPreviewImage }}
+                    className='w-full h-full'
+                  />
+                )}
+                {renderTexts(reel?.reel_images?.[0]?.texts as ReelTextsData[])}
+              </View>
+            }
+          </>
+          {isKeyboardVisible && (
+            <TouchableOpacity
+              activeOpacity={1}
+              onPress={handleKeyboardClose}
+              className='w-full h-full absolute bg-[#00000059] z-40 justify-center items-center'>
+              <View className='flex-row flex-wrap mx-[65px]'>
+                {smileData.map((item, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    onPress={() => handleClickReaction(item)}>
+                    <Text className='text-[24px] m-2'>{item}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </TouchableOpacity>
+          )}
+          {issmileSelect && (
+            <TouchableOpacity
+              activeOpacity={1}
+              onPress={handleKeyboardClose}
+              className='w-full h-full absolute bg-[#00000059] z-40 justify-center items-center'>
+              <View className='flex-row flex-wrap mx-[65px]'>
+                {smileData.map((item, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    onPress={() => handleAddIconInput(item)}>
+                    <Text className='text-[24px] m-2'>{item}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </TouchableOpacity>
+          )}
+          {renderStoryContent()}
+          {release && (
+            <View className="absolute left-0 right-0 bottom-0 flex-row items-center bg-[#0E0E13] px-3 py-2">
+              {/* Input Box */}
+              {user?.user_id !== ownerUser?.id && (
+                <TextMessage
+                  textComment={textComment}
+                  handleChangeText={handleChangeText}
+                  commentRef={commentRef}
+                  onEmojiPress={() => setIsSmileSelect(true)}
+                  containerClassName="mb-0"
+                />
+              )}
+              {/* Send Button */}
+
+              {user?.user_id !== ownerUser?.id && <IconButton onPress={handleCreateComment} className={`w-[38px] ml-3 h-[38px] rounded-full ${hasText ? 'bg-[#B52A41]' : 'bg-[#181A2A]'}  justify-center items-center `}>
+                {hasText ? <MessageSendIcon /> : <MessageIcon />}
+              </IconButton>}
+
+              {/* Bottom Action Bar */}
+              {user?.user_id === ownerUser?.id &&
+                <View className="flex-row-reverse w-full justify-between items-center px-4">
+                  <TouchableOpacity
+                    onPress={handleStatusNavigation}
+                    className="bg-black flex-1 mx-2 rounded-lg justify-center items-center h-11">
+                    <Text className="text-white text-[15px] font-normal">Statistic</Text>
+                  </TouchableOpacity>
+
+                  <IconButton onPress={handlePrivacyFun} className="flex-1 mx-2 rounded-lg flex-row justify-center items-center h-11 ">
+                    <UserIcon width={18} height={18} />
+                    <Text className="text-white text-[15px] font-normal ml-2">Everyone</Text>
+                  </IconButton>
+                </View>
+              }
+            </View>
+          )}
+          {release && <View
+            className={`absolute ${IS_IOS
+              ? 'top-[22px]'
+              : preview
+                ? 'top-[22px]'
+                : release
+                  ? 'top-[40px]'
+                  : 'top-[0px]'
+              } left-0 right-0 mx-4 flex-row justify-between mt-2`}
+            style={{
+              columnGap: 16
+            }}>
+            <View className='flex-row w-full justify-between gap-1'>
+              {stories?.content?.map((_, index) => (
+                <View
+                  key={index}
+                  className='bg-white-alpha h-1 rounded-[20px] overflow-hidden'
+                  style={{
+                    flex: 1
+                  }}>
+                  <Animated.View
+                    style={{
+                      height: '100%',
+                      width:
+                        index === currentStoryIndex
+                          ? progressAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: ['0%', '100%']
+                          })
+                          : '100%',
+                      backgroundColor:
+                        index === currentStoryIndex
+                          ? 'white'
+                          : index < currentStoryIndex
+                            ? 'white'
+                            : '#FFFFFF1A'
+                    }}
+                  />
+                </View>
+              ))}
+            </View>
+          </View>}
+          {!reel && (
+            <>
+              <TouchableWithoutFeedback
+                onPress={handleTapLeft}
+                onPressIn={handlePressIn}
+                onPressOut={handlePressOut}>
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '50%',
+                    height: getTouchAreaHeight(),
+                  }}
+                />
+              </TouchableWithoutFeedback>
+              <TouchableWithoutFeedback
+                onPress={handleTapRight}
+                onPressIn={handlePressIn}
+                onPressOut={handlePressOut}>
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    right: 0,
+                    width: '50%',
+                    height: getTouchAreaHeight(),
+                  }}
+                />
+              </TouchableWithoutFeedback>
+            </>
+          )}
+
+          <View
+            className={`absolute ${IS_IOS
+              ? 'top-[41px]'
+              : preview
+                ? 'top-[41px]'
+                : release
+                  ? 'top-[71px]'
+                  : 'top-[16px]'
+              }  w-full ${release ? 'flex-row' : 'flex-row'} h-11 items-center p-4 justify-between z-50`}
+          >
+            {/* Close Icon - Left side */}
+            <IconButton
+              onPress={() => {
+                stopMusic();
+                if (reel) {
+                  navigation.navigate('BottomTabs', {
+                    screen: 'ReelsStack'
+                  });
+                } else {
+                  handleBack ? handleBack() : handleClose();
+                }
+              }}>
+              <CloseIcon />
+            </IconButton>
+
+            {release && <View
+              className={` flex-row w-32 h-11 items-center`}>
+              <UserAvatar
+                category={'GRAY'}
+                className='w-[18px] h-[18px] rounded-full'
+                source={{ uri: user?.profile_photo }}
+              />
+              <View className='ml-2 flex-row h-5 items-center'>
+                <Text className='font-int-regular text-sm font-normal text-lm-primary'>
+                  {user?.nickname || ''}
+                </Text>
+                <Text className='ml-2 font-inter text-xs font-normal text-gray-5'>
+                  {getTimeAgo(activeStory?.created)}
+
+                </Text>
+                {user?.user_id !== ownerUser?.id &&
+                  <TouchableOpacity onPress={handleUnfollow} className='ml-2 px-2 h-7 rounded-xl border-[1px] justify-center items-center border-[#ffffff33]'>
+                    <Text className='font-int-regular text-xs font-normal text-lm-primary'>
+                      Unfollow
+                    </Text>
+                  </TouchableOpacity>
+                }
+
+              </View>
+            </View>}
+
+            {/* Right side icons - Menu and Music */}
+            <View className='flex-row h-11 items-center'>
+              {!release && hasMusicForCurrent && (
+                <IconButton
+                  onPress={() => {
+                    setIsMuted(!isMuted);
+                    TrackPlayer.setVolume(isMuted ? 1 : 0);
+                  }}>
+                  {isMuted ? <NoValumeIcon /> : <ValumeIcon />}
+                </IconButton>
+              )}
+
+              {release && <View className='mx-6'>
+                {user?.user_id === ownerUser?.id ? (
+                  // Main Menue
+                  <IconButton className={` rotate-180`} onPress={handleMenuPress}>
+                    <PointsIcon color='white' />
+                  </IconButton>
+                ) : (
+                  <IconButton className={` rotate-180`} onPress={handleotherUserMenu}>
+                    <PointsIcon color='white' />
+                  </IconButton>
+                )}
+              </View>}
+            </View>
+          </View>
+
+          {showStoryMenu && <StoryMenu onSettings={handleNavigation} onSave={handleSave} onDelete={() => {
+            // menuSheetRef.current?.present()
+            setDeleteStoryView(true)
+            setShowStoryMenu(false)
+          }} />
+          }
+          {storyMenu && <StoryMenu onSettings={handleNavigation} onTurnOnNotification={handleToggleNotification} interaction onSave={handleSave}
+            onHideAuthor={() => {
+              setStoryMenu(false)
+              setIsVisibleHideAuthor(true)
+            }}
+            onNotInterested={handleNotInterested}
+            onReport={handleOpenReportSheet}
+          />
+          }
+          {
+            showSaveConfirmation && <SaveConfirmation />
+          }
+          {
+            deleteStoryView && <DeleteStoryModal onCancel={() => { setDeleteStoryView(false) }} onDelete={() => {
+              onDeletePress(currentStoryIndex)
+              setDeleteStoryView(false)
+            }} />
+          }
+          {release && (
+            <>
+              <View
+                className={`absolute h-[90%] w-full justify-end top-0  `}>
+
+                <View>
+                  {user?.user_id !== ownerUser?.id && <View>
+                    {/* {user?.user_id !== currentUser?.user_id && ( */}
+                    <TouchableOpacity
+                      className=' w-full items-end  pr-4'
+                      onPress={() => onLikePress(currentStoryIndex)}>
+                      {activeStory?.isLiked ? (
+                        <HeartFullIcon />
+                      ) : (
+                        <HeartIcon width={24} height={22} />
+                      )}
+                      {/* <Text className='font-inter text-[13px] font-medium text-lm-primary mt-1'>
+                      {activeStory?.totalLikes || 0}
+                    </Text> */}
+                    </TouchableOpacity>
+                    {/* )} */}
+                    <TouchableOpacity
+                      className='flex-col items-center mt-4 self-end mr-4'
+                      onPress={handleOpenSheet}>
+                      <ChatIcon width={24} height={24} />
+                    </TouchableOpacity>
+                  </View>}
+                  <View className="w-full flex-row items-center px-[22px] my-5 justify-between">
+                    {user?.user_id !== ownerUser?.id ? (
+                      <IconButton
+                        onPress={handleDonateRef}
+                        className="w-[40px] h-[40px] bg-white-alpha rounded-[50px] border-white-alpha border"
+                      >
+                        <DollarIcon />
+                      </IconButton>
+                    ) : (
+                      // Invisible placeholder to keep spacing
+                      <View className="w-[40px] h-[40px]" />
+                    )}
+
+                    <IconButton onPress={handleShareStory}>
+                      <ShareIcon />
+                    </IconButton>
+                  </View>
+                </View>
+              </View>
+              {archive && (
+                <View
+                  style={{ backgroundColor: COLORS.primaryBg }}
+                  className='w-full h-[95px] absolute bottom-0 left-0 z-1000 px-5 pt-3'>
+                  <TouchableOpacity
+                    style={{ backgroundColor: 'rgba(255, 255, 255, 0.1)' }}
+                    className='flex-col items-center rounded-xl p-[11px]'
+                    onPress={async () => {
+                      await TrackPlayer.pause();
+                      setIsPaused(true);
+
+                      progressAnim.stopAnimation();
+                      navigation.navigate('StoryStats', {
+                        storyId: stories.story_id
+                      });
+                    }}>
+                    <Text className='text-[15px] h-[21px] font-regular text-lm-primary'>
+                      Statistics
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </>
+          )}
+          {/* {!release && (
+        <TouchableOpacity
+          className={`${
+            IS_IOS ? 'bottom-[176px]' : 'bottom-[146px]'
+          } absolute left-4 flex-row items-center`}
+          onPress={() => {
+            if (reel) {
+              createStoryFromReel(reel);
+            }
+            handleClose();
+          }}>
+          <PenIcon color='white' />
+          <Text className='font-inter text-xs font-normal text-lm-primary'>
+            Edit Story
+          </Text>
+        </TouchableOpacity>
+      )} */}
+          <View
+            className={`
+          w-full`}>
+            {((stories?.content?.length == 1) || postData || reel) &&
+              <View className="flex-row-reverse w-full justify-between items-center px-4">
+                {!release && (
+                  <IconButton
+                    onPress={handlePressPublish}
+                    className="bg-red-11 flex-1 mx-2 h-11 rounded-lg justify-center items-center mt-3">
+                    <Text className="font-inter text-[15px] font-normal text-lm-primary">
+                      Publish
+                    </Text>
+                  </IconButton>
+                )}
+
+                {!release && (
+                  <IconButton
+                    onPress={() => {
+                      PrivacyModalRef.current?.present();
+                      setIsSheetOpen(true);
+                    }}
+                    className="flex-1 mx-2 h-11 rounded-lg flex-row justify-center items-center mt-3 ">
+                    <UserIcon width={18} height={18} />
+                    <Text className="font-inter ml-2 text-[15px] font-normal text-lm-primary">
+                      {capitalizeFirstLetter(storyPrivacy)}
+                    </Text>
+                  </IconButton>
+                )}
+              </View>
+
+            }
+            {!release && (stories?.content?.length > 1) &&
+              <>
+                <View className=' w-ful '>
+                  <ScrollView
+                    horizontal
+                    className='flex-row px-[25px] mt-3'
+                    showsHorizontalScrollIndicator={false}
+                  >
+                    {stories?.content?.map((item, index) => (
+                      <View key={index} className="relative mr-2">
+                        {renderItem(item, index)}
+
+                        {currentStoryIndex === index && (
+                          <TouchableOpacity
+                            onPress={() => {
+                              setShowDeleteFilesModal(true);
+                            }}
+                            className="absolute bottom-1 left-3"
+                          >
+                            <DeleteIcon />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    ))}
+
+                  </ScrollView>
+
+                </View>
+                <IconButton
+                  onPress={() => PublishMultiRef.current?.present()}
+                  className='
+            w-11 h-14 justify-center items-center
+            absolute right-6 bottom-[-8px]
+            rounded-[40px] bg-[#D6334E]'
+                >
+                  <ArrowIcon />
+                </IconButton>
+              </>
+            }
+          </View>
+          {showDeleteFilesModal && (
+            <DeleteStoryFilesModal
+              onCancel={() => setShowDeleteFilesModal(false)}
+              onDelete={() => {
+                removeStory(currentStoryIndex)
+                setShowDeleteFilesModal(false);
+              }}
+            />
+          )}
+          {
+            (!release || activeStory?.content?.story_id) &&
+            <StoryPrivacyModal
+              ref={PrivacyModalRef}
+              storyId={activeStory?.content?.story_id || ""}
+              isSheetOpen={isSheetOpen}
+              setSelectedPrivacyOption={setStoryPrivacy}
+              isrelease={release}
+              onApply={(privacySettings: "everyone" | "followers" | "close" | "selected" | "nobody") => {
+                // Pass privacy settings to parent
+                // if (setStoryPrivacy) {
+                //   setStoryPrivacy(privacySettings);
+                // }
+                show({
+                  message: "Story privacy updated successfully",
+                  type: "success",
+                  autoHide: true,
+                  position: "center",
+                  textWeight: "bold",
+                  textColor: "white"
+                })
+              }}
+            />
+          }
+
+          <ShareBottomSheet
+            ref={PublishMultiRef}
+            onPressPublish={handlePressPublish}
+          />
+          <ShareStoryActionSheet
+            activeStory={activeStory}
+            user={user}
+            sheetRef={shareRef as any}
+            title='Share'
+            storyId={activeStory?.content?.story_id}
+            isOpen={isSheetOpen}
+            setIsOpen={setIsSheetOpen}
+            photoLink={activeStory?.content?.uri}
+            // toggleFeedRepost={toggleFeedRepost}
+            shareId={activeStory?.content?.story_id}
+          // refetch={() => { }}
+          // customLink={"shareLink"}
+          />
+          {release && (
+            <MenuSheet
+              ref={menuSheetRef}
+              height={storyBtns.length * 50}
+              onSheetClose={() => setIsSheetOpen(false)}>
+              {storyBtns.map(btn => (
+                <MenuSheetButton
+                  key={btn.text}
+                  icon={btn.icon}
+                  text={btn.text}
+                  onPress={btn.onPress}
+                />
+              ))}
+            </MenuSheet>
+          )}
+          <CustomComments
+            sheetRef={sheetRef}
+            contentType="story"
+            contentId={parseFloat(activeStory?.content?.id as unknown as string)}
+            isSheetOpen={isSheetOpen}
+            setIsSheetOpen={setIsSheetOpen}
+            customHandleClose={handleKeyboardClose}
+            allowComments={activeStory?.allow_comments as boolean}
+            toggleCommentStory={toggleCommentStory}
+          />
+          <ReportActionSheet
+            sheetRef={reportRef}
+            handleSendReport={handleSendReport}
+          />
+          {user?.user_id !== ownerUser?.id &&
+            <DonateModal
+              ref={donateSheetRef}
+              recipientName={user?.username}
+              recipientUserId={user?.user_id.toString()}
+              recipientImage={user?.profile_photo}
+            />}
+          <HideAuthorModal
+            visible={isVisibleHideAuthor}
+            title="You’ll remain subscribed, but their stories will be hidden from view"
+            buttonLabel="Hide author’s stories"
+            onConfirm={handleHideAuthorStory}
+            onClose={() => {
+              setIsVisibleHideAuthor(false)
+              setIsSheetOpen(false)
+            }}
+          />
+
+          <NoticeModal
+            isOpen={isVisibleNotice}
+            setIsOpen={setIsVisibleNotice}
+            title={
+              typeNotice === 'delete'
+                ? 'You are going to delete your story. Are you sure?'
+                : 'You are going to hide this story. Are you sure?'
+            }
+            btnText={typeNotice === 'delete' ? 'DELETE' : 'HIDE'}
+            handleBtnClick={
+              typeNotice === 'delete' ? handleDeleteStory : handleHideStory
+            }
+            type='bad'
+          />
+
+          {!release && <MediaEditor
+            visible={isMediaEditorVisible}
+            onClose={() => {
+              setIsMediaEditorVisible(false);
+              setSelectedMediaItem(null);
+              setCurrentMediaIndex(0);
+              setGallerySelectedItems([]);
+            }}
+            onSave={handleSaveEditedMedia}
+            mediaItem={selectedMediaItem}
+            mediaItems={gallerySelectedItems}        // ✅ New prop
+            currentIndex={currentMediaIndex}         // ✅ New prop
+            onNext={handleNextMedia}                 // ✅ New prop
+            onPrevious={handlePreviousMedia}         // ✅ New prop
+          />}
+
+          {!release && <MusicActionSheet
+            ref={StoryMusicModalRef}
+            addMusicToStory={() => console.log('')}
+            onMusicSelect={(musicUrl, musicData: { originalItem: EnergeticMusicItem }) => {
+              const originalItem = musicData.originalItem;
+              const newMusic: StoryMusic = {
+                id: generateUniqueId(),
+                fileCopyUri: musicUrl ?? '',
+                fileSize: musicData?.size || 0,
+                fileName: originalItem?.name || 'unknown',
+                type: originalItem?.type || 'audio/mpeg',
+                uri: musicUrl,
+                height: 1080,
+                width: 1920,
+                musicInfo: originalItem || [],
+              };
+              console.log('Selected music for story:', musicData, newMusic);
+              setMusic(newMusic);
+            }}
+          />}
+        </KeyboardAvoidingView>
+      )
+      }
+    </SafeAreaView >
+  )
+}
+
+export default PreviewStory;

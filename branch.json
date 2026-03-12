@@ -1,0 +1,7 @@
+{
+  "branch_key": "key_live_eCg5fZbnFiZPqRoJYZRKQpjhBtkjhr2Z",
+  "ios_bundle_id": "com.alemxapp",
+  "android_package_name": "com.alemxapp",
+  "uri_scheme": "alemx",
+  "branch_universal_link_domains": ["alemx.app.link", "alemx-alternate.app.link"]
+}

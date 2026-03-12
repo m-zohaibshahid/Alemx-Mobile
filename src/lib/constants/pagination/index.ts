@@ -1,0 +1,12 @@
+export const SEARCH_USERS_LIMIT = 100;
+export const SAVED_SEARCH_USERS_LIMIT = 25;
+export const REFERRED_USERS_LIMIT = 25;
+export const POSTS_USERS_LIMIT = 10;
+export const FEED_POSTS_LIMIT = 10;
+export const COMMENTS_LIMIT = 5;
+export const INITIAL_COMMENTS_DISPLAY = COMMENTS_LIMIT;
+export const REPLY_COMMENTS_LIMIT = 2;
+export const POST_SEARCH_LIMIT = 5;
+export const FEED_REELS_LIMIT = 10;
+export const MY_REELS_LIMIT = 10;
+export const SELECT_DRAFT_LIMIT = 15;
